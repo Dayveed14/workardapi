@@ -63,7 +63,7 @@ export async function listAssignedByOthers(orgId, employeeId, userId, limit = 5,
   const [rows] = await db.query(
     `${SELECT_CUSTOMER}
       WHERE c.organization_id = ? AND c.assigned_employee_id = ? AND c.assigned_by IS NOT NULL AND c.assigned_by <> ?
-        AND c.stage IN ('lead','prospect','customer')
+        AND c.stage IN ('lead','prospect','customer') AND c.archived_at IS NULL
       ORDER BY c.assigned_at DESC LIMIT ?`,
     [orgId, employeeId, userId, limit]
   );
@@ -102,8 +102,9 @@ export async function findById(orgId, id, db = pool) {
   return findInScope(orgId, id, { sql: '1=1', params: [] }, db);
 }
 
-export async function list(orgId, scope, { search, stage, assignedEmployeeId, limit, offset }, db = pool) {
-  const where = ['c.organization_id = ?', scope.sql];
+// archived: false (default) → only active customers; true → only archived ones
+export async function list(orgId, scope, { search, stage, assignedEmployeeId, archived = false, limit, offset }, db = pool) {
+  const where = ['c.organization_id = ?', scope.sql, archived ? 'c.archived_at IS NOT NULL' : 'c.archived_at IS NULL'];
   const params = [orgId, ...scope.params];
 
   if (search) {
@@ -136,7 +137,7 @@ export async function list(orgId, scope, { search, stage, assignedEmployeeId, li
 // Small list for the "choose customer" dropdown on invoices
 export async function options(orgId, db = pool) {
   const [rows] = await db.query(
-    `SELECT id, name, email, phone FROM customers WHERE organization_id = ? AND stage <> 'inactive' ORDER BY name`,
+    `SELECT id, name, email, phone FROM customers WHERE organization_id = ? AND stage <> 'inactive' AND archived_at IS NULL ORDER BY name`,
     [orgId]
   );
   return rows;
@@ -147,9 +148,46 @@ export async function countByStage(orgId, scope, db = pool) {
   const [rows] = await db.query(
     `SELECT c.stage, COUNT(*) AS total
        FROM customers c LEFT JOIN employees e ON e.id = c.assigned_employee_id
-      WHERE c.organization_id = ? AND ${scope.sql}
+      WHERE c.organization_id = ? AND ${scope.sql} AND c.archived_at IS NULL
       GROUP BY c.stage`,
     [orgId, ...scope.params]
   );
   return Object.fromEntries(rows.map((r) => [r.stage, Number(r.total)]));
+}
+
+// How many archived customers (for the "Archived (n)" chip)
+export async function countArchived(orgId, scope, db = pool) {
+  const [rows] = await db.query(
+    `SELECT COUNT(*) AS total FROM customers c LEFT JOIN employees e ON e.id = c.assigned_employee_id
+      WHERE c.organization_id = ? AND ${scope.sql} AND c.archived_at IS NOT NULL`,
+    [orgId, ...scope.params]
+  );
+  return Number(rows[0].total);
+}
+
+// Invoices ever raised for this customer (any status) — a customer with invoices can't be deleted
+export async function countInvoices(orgId, id, db = pool) {
+  const [rows] = await db.query('SELECT COUNT(*) AS total FROM invoices WHERE organization_id = ? AND customer_id = ?', [orgId, id]);
+  return Number(rows[0].total);
+}
+
+// Archive (byUserId) or bring back (null)
+export async function setArchived(orgId, id, byUserId, db = pool) {
+  await db.query('UPDATE customers SET archived_at = ?, archived_by = ? WHERE organization_id = ? AND id = ?', [
+    byUserId ? new Date() : null,
+    byUserId || null,
+    orgId,
+    id,
+  ]);
+}
+
+// Delete for good. Notes, calls, stage history go with it (ON DELETE CASCADE); tasks stay
+// but lose the link (ON DELETE SET NULL); sent emails stay in the record, unlinked.
+export async function remove(orgId, id, db = pool) {
+  await db.query('UPDATE sent_emails SET customer_id = NULL WHERE organization_id = ? AND customer_id = ?', [orgId, id]);
+  await db.query(
+    'UPDATE sent_email_recipients r JOIN sent_emails se ON se.id = r.email_id SET r.customer_id = NULL WHERE se.organization_id = ? AND r.customer_id = ?',
+    [orgId, id]
+  );
+  await db.query('DELETE FROM customers WHERE organization_id = ? AND id = ?', [orgId, id]);
 }

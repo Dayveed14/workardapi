@@ -30,6 +30,9 @@ router.patch('/activity/:interactionId/follow-up-done', manage, customerControll
 router.post('/', manage, validate(createCustomerSchema), customerController.create);
 router.get('/:id', view, customerController.getOne);
 router.patch('/:id', manage, validate(updateCustomerSchema), customerController.update);
+router.delete('/:id', manage, customerController.remove);
+router.post('/:id/archive', manage, customerController.archive);
+router.post('/:id/restore', manage, customerController.restore);
 router.get('/:id/activity', view, customerController.activity);
 router.get('/:id/stages', view, customerController.stages);
 router.post('/:id/activity', manage, validate(activitySchema), customerController.addActivity);

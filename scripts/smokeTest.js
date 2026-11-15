@@ -514,6 +514,44 @@ try {
   r = await staff('GET', '/customers/sales');
   check('sales numbers follow the scope (staff sees their own pipeline)', r.status === 200 && r.data.funnel.leads === 2 && r.data.funnel.customers === 1, r.data.funnel);
 
+  console.log('\nCustomers: archive & delete');
+  r = await owner('POST', '/customers', { name: 'Typo Duplicate Ltd', stage: 'lead' });
+  const dupId = r.data.id;
+  await owner('POST', `/customers/${dupId}/activity`, { type: 'note', subject: 'Added by mistake' });
+  r = await owner('GET', `/customers/${dupId}`);
+  check('a customer with no invoices can be deleted', r.data.can_delete === true && r.data.invoice_count === 0, r.data);
+  r = await owner('GET', `/customers/${custA}`);
+  check('a customer with invoices can only be archived', r.data.can_delete === false && r.data.invoice_count > 0, r.data);
+  r = await owner('DELETE', `/customers/${custA}`);
+  check('deleting a customer with invoices is refused (archive instead)', r.status === 409 && /Archive it instead/.test(r.data.message), r.data);
+  r = await staff('DELETE', `/customers/${custC}`);
+  check('staff cannot delete a customer outside their scope', r.status === 404, r.data);
+  r = await staff('POST', `/customers/${custC}/archive`);
+  check('…or archive one', r.status === 404, r.data);
+
+  r = await owner('POST', `/customers/${custA}/archive`);
+  check('archive a customer', r.status === 200 && r.data.archived_at, r.data);
+  r = await owner('GET', '/customers');
+  check('archived customers leave the list (and the stage counts)', !r.data.customers.some((c) => c.id === custA) && r.data.archivedCount >= 1 && r.data.stageCounts.customer === undefined, r.data.stageCounts);
+  r = await owner('GET', '/customers?archived=true');
+  check('“Archived” shows them', r.data.customers.some((c) => c.id === custA) && r.data.customers.every((c) => c.archived_at), r.data.customers.map((c) => c.id));
+  r = await owner('GET', '/customers/options');
+  check('archived customers are not offered on new invoices', !r.data.some((c) => c.id === custA));
+  r = await owner('GET', `/customers/${custA}`);
+  check('an archived customer’s page still opens (history kept)', r.status === 200 && r.data.archived_at, r.data);
+  r = await owner('POST', `/customers/${custA}/restore`);
+  check('restore brings it back', r.status === 200 && r.data.archived_at === null, r.data);
+  r = await owner('GET', '/customers');
+  check('…back in the list', r.data.customers.some((c) => c.id === custA) && r.data.stageCounts.customer === 1, r.data.stageCounts);
+
+  r = await owner('DELETE', `/customers/${dupId}`);
+  check('delete a customer added by mistake', r.status === 200 && r.data.deleted, r.data);
+  r = await owner('GET', `/customers/${dupId}`);
+  const [[dupLeft]] = await pool.query('SELECT COUNT(*) AS n FROM customer_interactions WHERE customer_id = ?', [dupId]);
+  check('…gone, with its notes', r.status === 404 && Number(dupLeft.n) === 0, { status: r.status, notes: dupLeft.n });
+  const [auditRows] = await pool.query("SELECT action FROM audit_logs WHERE entity_type = 'customer' AND entity_id IN (?, ?) AND action IN ('customer.deleted','customer.archived','customer.restored')", [dupId, custA]);
+  check('delete, archive & restore are in the activity log', auditRows.length === 3, auditRows);
+
   console.log('\nPayments (idempotency, locking, no overpayment)');
   const reqId = `req-${stamp}-1`;
   r = await owner('POST', `/invoices/${inv1}/payments`, { amount: 100000, paidOn: today, method: 'transfer', requestId: reqId });
@@ -1046,6 +1084,33 @@ try {
   check('a cancelled review frees the month for a new one', r.data.created === 1, r.data);
   r = await hr('GET', `/reviews?period=${thisMonth}&status=completed`);
   check('HR sees completed reviews across the company', r.data.some((x) => x.id === reviewId), r.data.length);
+
+  // Delete (e.g. the KPIs on it were wrong)
+  r = await sup('GET', `/reviews/${reviewId}`);
+  check('a filled-in review: its manager can’t delete it, only people who set up reviews', r.data.canDelete === false && r.data.deleteNeedsReason === true, r.data);
+  r = await sup('DELETE', `/reviews/${reviewId}`, { reason: 'Wrong KPIs' });
+  check('…so the manager is refused', r.status === 403, r.data);
+  r = await staff('DELETE', `/reviews/${reviewId}`, { reason: 'I disagree' });
+  check('nobody deletes their own review', r.status === 403, r.data);
+  r = await hr('GET', `/reviews/${reviewId}`);
+  check('HR (sets up reviews) can delete it', r.data.canDelete === true, r.data);
+  r = await hr('DELETE', `/reviews/${reviewId}`, {});
+  check('deleting a filled-in review needs a reason', r.status === 422 && r.data.errors?.reason, r.data);
+  r = await hr('DELETE', `/reviews/${reviewId}`, { reason: 'Sales KPI weighting was wrong this month' });
+  check('HR deletes a completed review with a reason', r.status === 200 && r.data.deleted, r.data);
+  r = await sup('GET', `/reviews/${reviewId}`);
+  check('…it’s gone', r.status === 404);
+  r = await staff('GET', '/notifications');
+  check('…and the employee is told why', r.data.items?.some((n) => /review was removed/.test(n.title) && /KPI weighting/.test(n.body || '')), r.data.items?.slice(0, 3));
+  r = await sup('POST', '/reviews/start', { period: thisMonth, employeeIds: [staffId] });
+  check('…and the month is free to start again', r.data.created === 1, r.data);
+  const freshReview = r.data.ids[0];
+  r = await sup('GET', `/reviews/${freshReview}`);
+  check('a review nobody has filled in yet: its manager can delete it, no reason needed', r.data.canDelete === true && r.data.deleteNeedsReason === false, r.data);
+  r = await sup('DELETE', `/reviews/${freshReview}`);
+  check('manager deletes a review started by mistake', r.status === 200, r.data);
+  r = await owner('DELETE', `/reviews/${supReviewId}`);
+  check('a cancelled review can be deleted (tidy up)', r.status === 200, r.data);
 
   console.log('\nOnboarding');
   r = await hr('GET', '/onboarding/templates');

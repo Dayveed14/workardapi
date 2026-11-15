@@ -51,6 +51,11 @@ export const acknowledge = asyncHandler(async (req, res) => {
   res.json(await reviewService.acknowledge(req.auth, req.params.id, req.body));
 });
 
+// DELETE /api/reviews/:id   body: { reason }
+export const remove = asyncHandler(async (req, res) => {
+  res.json(await reviewService.deleteReview(req.auth, req.params.id, req.body));
+});
+
 // POST /api/reviews/:id/cancel
 export const cancel = asyncHandler(async (req, res) => {
   res.json(await reviewService.cancelReview(req.auth, req.params.id));

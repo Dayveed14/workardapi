@@ -66,4 +66,6 @@ export const managerReviewSchema = z.object({
   submit: z.boolean().default(false),
 });
 
+export const deleteReviewSchema = z.object({ reason: optionalText(500) });
+
 export const acknowledgeSchema = z.object({ comment: optionalText(3000) });

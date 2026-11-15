@@ -32,6 +32,10 @@ import AppError from '../utils/AppError.js';
 
 const me = (auth) => auth.employee?.id ?? -1;
 
+// Has anyone filled the review in? (a cancelled one counts as empty — it's already void)
+const hasWork = (review) => review.status !== 'cancelled' && Boolean(review.self_submitted_at || review.manager_submitted_at);
+const canSetup = (auth) => Boolean(auth.permissions['reviews.setup']);
+
 function visibleCondition(auth) {
   const viewer = managedCondition(auth.permissions['reviews.view'], auth.employee);
   const manager = managedCondition(auth.permissions['reviews.manage'], auth.employee);
@@ -245,6 +249,9 @@ export async function getReview(auth, id) {
     canSkipSelf: isManager && review.status === 'self_review',
     canAcknowledge: isEmployee && review.status === 'acknowledgement',
     canCancel: isManager && !['completed', 'cancelled'].includes(review.status),
+    // Delete: see deleteReview below
+    canDelete: !isEmployee && (hasWork(review) ? canSetup(auth) : isManager || canSetup(auth)),
+    deleteNeedsReason: hasWork(review),
   };
 }
 
@@ -328,6 +335,55 @@ export async function acknowledge(auth, id, { comment }) {
   });
   await auditModel.log({ orgId: auth.orgId, userId: auth.userId, action: 'review.acknowledged', entityType: 'employee', entityId: review.employee_id, details: review.period });
   return getReview(auth, id);
+}
+
+// ---------- Delete ----------
+// Wrong KPIs, wrong period, started by mistake → the review can be deleted and started again.
+//   Nobody has filled it in yet (or it was cancelled) → whoever reviews this person.
+//   Already filled in (even completed) → only people who set up reviews (reviews.setup),
+//     with a reason. The employee is told, and the reason goes in the activity log.
+//   Nobody can delete their own review.
+// Deleting frees the period, so a new review can be started for it.
+export async function deleteReview(auth, id, { reason } = {}) {
+  const review = await getVisibleReview(auth, id);
+  if (review.employee_id === me(auth)) throw new AppError(403, 'You cannot delete your own review');
+  const isManager = await canManageEmployee(auth, review.employee_id);
+  const cleanReason = (reason || '').trim();
+
+  const work = await withTransaction(async (db) => {
+    const locked = await reviewModel.lock(auth.orgId, id, db);
+    if (!locked) throw new AppError(404, 'Review not found');
+    const filledIn = hasWork(locked);
+    if (filledIn) {
+      if (!canSetup(auth)) throw new AppError(403, 'This review has been filled in. Only people who set up reviews can delete it.');
+      if (cleanReason.length < 5) throw new AppError(422, 'Say why this review is being deleted', { reason: 'Say why this review is being deleted' });
+    } else if (!isManager && !canSetup(auth)) {
+      throw new AppError(403, 'You do not review this person');
+    }
+    await reviewModel.remove(auth.orgId, id, db);
+    return filledIn;
+  });
+
+  const name = `${review.first_name} ${review.last_name}`;
+  await auditModel.log({
+    orgId: auth.orgId,
+    userId: auth.userId,
+    action: 'review.deleted',
+    entityType: 'employee',
+    entityId: review.employee_id,
+    details: `${name} — ${review.period} (${review.status.replace('_', ' ')})${cleanReason ? `. Reason: ${cleanReason}` : ''}`,
+  });
+  // A review they took part in disappearing shouldn't be a surprise
+  if (work) {
+    await notifyEmployees(auth.orgId, [review.employee_id], {
+      type: 'review.deleted',
+      title: `Your ${review.period} review was removed`,
+      body: cleanReason,
+      link: '/reviews',
+      actorUserId: auth.userId,
+    });
+  }
+  return { deleted: true };
 }
 
 export async function cancelReview(auth, id) {

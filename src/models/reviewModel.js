@@ -102,6 +102,11 @@ export async function lock(orgId, id, db) {
   return rows[0] || null;
 }
 
+// Deletes the review (its scores go with it — ON DELETE CASCADE)
+export async function remove(orgId, id, db = pool) {
+  await db.query('DELETE FROM reviews WHERE organization_id = ? AND id = ?', [orgId, id]);
+}
+
 export async function findVisible(orgId, id, visible, db = pool) {
   const [rows] = await db.query(`${SELECT_REVIEW} WHERE r.organization_id = ? AND r.id = ? AND ${visible.sql}`, [
     orgId,

@@ -27,6 +27,7 @@ export const listCustomersSchema = z.object({
   search: optionalText(100),
   stage: z.preprocess((v) => (v === '' ? undefined : v), z.enum(['lead', 'prospect', 'customer', 'lost', 'inactive']).optional()),
   assignedEmployeeId: optionalId,
+  archived: z.preprocess((v) => v === 'true' || v === '1' || v === true, z.boolean()).default(false),
   page: z.coerce.number().int().min(1).default(1),
   limit: z.coerce.number().int().min(1).max(100).default(20),
 });

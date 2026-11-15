@@ -6,6 +6,7 @@ import * as employeeModel from '../models/employeeModel.js';
 import * as paymentModel from '../models/paymentModel.js';
 import * as auditModel from '../models/auditModel.js';
 import { getCustomerOrFail } from './accessService.js';
+import { withTransaction } from '../config/db.js';
 import { scopeCondition } from '../utils/scope.js';
 import { toDateString, addDays } from '../utils/dates.js';
 import AppError from '../utils/AppError.js';
@@ -76,12 +77,49 @@ export async function listCustomers(auth, scope, query) {
     offset: (page - 1) * limit,
   });
   // How many in each stage (whole scope, ignoring the search) — for the stage chips
-  const stageCounts = await customerModel.countByStage(auth.orgId, scopeCondition(scope, auth.employee));
-  return { customers: rows, total, page, pages: Math.max(1, Math.ceil(total / limit)), stageCounts };
+  const condition = scopeCondition(scope, auth.employee);
+  const [stageCounts, archivedCount] = await Promise.all([
+    customerModel.countByStage(auth.orgId, condition),
+    customerModel.countArchived(auth.orgId, condition),
+  ]);
+  return { customers: rows, total, page, pages: Math.max(1, Math.ceil(total / limit)), stageCounts, archivedCount };
 }
 
 export async function getCustomer(auth, id) {
-  return getCustomerOrFail(auth, 'customers.view', id);
+  const customer = await getCustomerOrFail(auth, 'customers.view', id);
+  // For the Delete / Archive button: a customer with invoices can only be archived
+  const invoiceCount = await customerModel.countInvoices(auth.orgId, id);
+  return { ...customer, invoice_count: invoiceCount, can_delete: invoiceCount === 0 };
+}
+
+// ---------- Archive / delete ----------
+// Archive: hidden from the customer list, pickers and dashboard counts; everything kept; can be restored.
+// Delete: only when there are no invoices (money records must keep their customer) — otherwise archive.
+export async function archiveCustomer(auth, id, archive) {
+  const customer = await getCustomerOrFail(auth, 'customers.manage', id);
+  await customerModel.setArchived(auth.orgId, id, archive ? auth.userId : null);
+  await auditModel.log({
+    orgId: auth.orgId,
+    userId: auth.userId,
+    action: archive ? 'customer.archived' : 'customer.restored',
+    entityType: 'customer',
+    entityId: id,
+    details: customer.name,
+  });
+  return getCustomer(auth, id);
+}
+
+export async function deleteCustomer(auth, id) {
+  const customer = await getCustomerOrFail(auth, 'customers.manage', id);
+  await withTransaction(async (db) => {
+    const invoices = await customerModel.countInvoices(auth.orgId, id, db);
+    if (invoices > 0) {
+      throw new AppError(409, `${customer.name} has ${invoices} invoice${invoices === 1 ? '' : 's'}, so it can't be deleted. Archive it instead.`);
+    }
+    await customerModel.remove(auth.orgId, id, db);
+  });
+  await auditModel.log({ orgId: auth.orgId, userId: auth.userId, action: 'customer.deleted', entityType: 'customer', entityId: id, details: customer.name });
+  return { deleted: true };
 }
 
 export async function listOptions(orgId) {

@@ -10,6 +10,7 @@ import {
   selfReviewSchema,
   managerReviewSchema,
   acknowledgeSchema,
+  deleteReviewSchema,
 } from '../validators/reviewSchemas.js';
 
 // Everyone has their OWN reviews, so most routes need only a login.
@@ -30,5 +31,6 @@ router.post('/:id/skip-self', reviewController.skipSelf);
 router.put('/:id/manager', validate(managerReviewSchema), reviewController.saveManager);
 router.post('/:id/acknowledge', validate(acknowledgeSchema), reviewController.acknowledge);
 router.post('/:id/cancel', reviewController.cancel);
+router.delete('/:id', validate(deleteReviewSchema), reviewController.remove);
 
 export default router;

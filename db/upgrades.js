@@ -68,4 +68,8 @@ export async function runUpgrades(conn) {
   await conn.query("ALTER TABLE onboarding_templates MODIFY suits ENUM('everyone','staff','managers','resignation','termination') NOT NULL DEFAULT 'everyone'");
   await addColumn(conn, 'onboarding_template_items', 'asks_for_note', 'TINYINT(1) NOT NULL DEFAULT 0 AFTER due_day');
   await addColumn(conn, 'organizations', 'notice_days', 'SMALLINT UNSIGNED NOT NULL DEFAULT 30');
+
+  // CRM: archive a customer (hidden from lists, history kept) instead of deleting one that has invoices
+  await addColumn(conn, 'customers', 'archived_at', 'DATETIME NULL AFTER notes');
+  await addColumn(conn, 'customers', 'archived_by', 'BIGINT UNSIGNED NULL AFTER archived_at');
 }

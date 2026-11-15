@@ -312,6 +312,8 @@ CREATE TABLE IF NOT EXISTS customers (
   assigned_by           BIGINT UNSIGNED NULL,   -- the user who gave it to them
   assigned_at           DATETIME NULL,
   notes                 TEXT NULL,
+  archived_at           DATETIME NULL,          -- archived: hidden from lists & pickers, history kept
+  archived_by           BIGINT UNSIGNED NULL,
   created_by            BIGINT UNSIGNED NULL,
   created_at            DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at            DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,

@@ -77,3 +77,16 @@ export const stages = asyncHandler(async (req, res) => {
 export const assignedToMe = asyncHandler(async (req, res) => {
   res.json(await customerService.assignedToMe(req.auth));
 });
+
+// POST /api/customers/:id/archive   ·   POST /api/customers/:id/restore
+export const archive = asyncHandler(async (req, res) => {
+  res.json(await customerService.archiveCustomer(req.auth, req.params.id, true));
+});
+export const restore = asyncHandler(async (req, res) => {
+  res.json(await customerService.archiveCustomer(req.auth, req.params.id, false));
+});
+
+// DELETE /api/customers/:id   (only when it has no invoices)
+export const remove = asyncHandler(async (req, res) => {
+  res.json(await customerService.deleteCustomer(req.auth, req.params.id));
+});
