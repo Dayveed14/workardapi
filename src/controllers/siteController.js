@@ -6,7 +6,7 @@ import * as supportService from '../services/supportService.js';
 import AppError from '../utils/AppError.js';
 
 // ---------- The website (no login) ----------
-// GET /api/public/plans — today's prices and trial length (the home page reads these)
+// GET /api/public/plans   today's prices and trial length (the home page reads these)
 export const plans = asyncHandler(async (req, res) => {
   const { plans: list, trialDays, billingEnabled } = platformSettingsService.currentPricing();
   res.set('Cache-Control', 'public, max-age=300');

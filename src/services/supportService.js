@@ -13,9 +13,9 @@ import { ACCESS_COOKIE, REFRESH_COOKIE } from '../utils/cookies.js';
 import AppError from '../utils/AppError.js';
 
 // ============================================================
-// SUPPORT ACCESS — Workard can only look inside a company when its OWNER allows it.
+// SUPPORT ACCESS   Workard can only look inside a company when its OWNER allows it.
 //   Owner: Settings → "Workard support access" → open for 1 / 4 / 24 / 72 hours (or close it).
-//   Super admin: Companies → the company → "Open (read-only)" — only while it's open.
+//   Super admin: Companies → the company → "Open (read-only)"   only while it's open.
 //   The visit is READ-ONLY (anything but GET is refused), shows a banner, ends when the
 //   access ends, and is written to the company's activity log + the owner's bell.
 // ============================================================
@@ -48,7 +48,7 @@ export async function grant(auth, { hours, reason }) {
   await supportGrantModel.revokeAll(auth.orgId); // one at a time
   const expiresAt = new Date(Date.now() + hours * 3600_000);
   await supportGrantModel.create(auth.orgId, { grantedBy: auth.userId, reason, expiresAt });
-  await auditModel.log({ orgId: auth.orgId, userId: auth.userId, action: 'support.granted', details: `${hours} hour${hours === 1 ? '' : 's'}${reason ? ` — ${reason}` : ''}` });
+  await auditModel.log({ orgId: auth.orgId, userId: auth.userId, action: 'support.granted', details: `${hours} hour${hours === 1 ? '' : 's'}${reason ? `   ${reason}` : ''}` });
   return status(auth);
 }
 

@@ -13,8 +13,8 @@ import AppError from '../utils/AppError.js';
 
 // ============================================================
 // TEAM RESOURCES
-//   documents → written & edited inside Workard (SOPs, scripts) — old versions kept
-//   files     → uploaded (PDF, Word, Excel, slides, images) — can't be edited here;
+//   documents → written & edited inside Workard (SOPs, scripts)   old versions kept
+//   files     → uploaded (PDF, Word, Excel, slides, images)   can't be edited here;
 //               "Upload new version" replaces it and keeps the old one in the history
 // Who sees one:   people in its group (and anyone with resources.manage "all")
 // Who changes it: anyone allowed to share with its group (resources.manage scope)
@@ -95,7 +95,7 @@ export async function create(auth, data, file) {
 // Edit a document (title / description / body). Files can only get a new version.
 export async function update(auth, id, data) {
   const resource = await getManageableOrFail(auth, id);
-  if (resource.kind === 'file' && data.body !== undefined) throw new AppError(422, 'Files can’t be edited here — upload a new version instead');
+  if (resource.kind === 'file' && data.body !== undefined) throw new AppError(422, 'Files can’t be edited here   upload a new version instead');
 
   await withTransaction(async (db) => {
     const locked = await resourceModel.lock(auth.orgId, id, db);
@@ -118,7 +118,7 @@ export async function update(auth, id, data) {
 // Upload a new version of a file
 export async function replaceFile(auth, id, file) {
   const resource = await getManageableOrFail(auth, id);
-  if (resource.kind !== 'file') throw new AppError(422, 'Only uploaded files get new versions — edit documents directly');
+  if (resource.kind !== 'file') throw new AppError(422, 'Only uploaded files get new versions   edit documents directly');
   if (!file) throw new AppError(422, 'Choose a file to upload', { file: 'Choose a file' });
   const stored = await storeFile(file, { orgId: auth.orgId, subfolder: 'resources', devMaxKb: 2048 });
   await withTransaction(async (db) => {

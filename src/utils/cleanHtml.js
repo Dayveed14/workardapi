@@ -1,7 +1,7 @@
 import sanitizeHtml from 'sanitize-html';
 
-// Documents written in Workard are stored as HTML. Only simple formatting is kept —
-// no scripts, styles, images or event handlers — so a document can never run code
+// Documents written in Workard are stored as HTML. Only simple formatting is kept  
+// no scripts, styles, images or event handlers   so a document can never run code
 // in someone else's browser.
 export function cleanHtml(html) {
   return sanitizeHtml(String(html || ''), {
@@ -12,7 +12,7 @@ export function cleanHtml(html) {
       a: sanitizeHtml.simpleTransform('a', { target: '_blank', rel: 'noopener noreferrer' }),
       b: 'strong',
       i: 'em',
-      div: 'p', // the editor makes a <div> per line in some browsers — keep them as paragraphs
+      div: 'p', // the editor makes a <div> per line in some browsers   keep them as paragraphs
     },
   }).trim();
 }
@@ -43,7 +43,7 @@ export function cleanBlogHtml(html) {
 }
 
 // RECEIVED emails (Mail → Inbox). Emails use tables and inline styles for their layout, so far
-// more is kept than above — but never scripts, forms, iframes or event handlers. The browser
+// more is kept than above   but never scripts, forms, iframes or event handlers. The browser
 // also shows them inside a locked-down frame (no scripts, remote images off until asked).
 export function cleanEmailHtml(html) {
   return sanitizeHtml(String(html || ''), {

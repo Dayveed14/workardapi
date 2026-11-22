@@ -8,7 +8,7 @@ import { monthAdherence } from '../utils/adherence.js';
 import { toDateString, monthRange, addDays } from '../utils/dates.js';
 
 // ============================================================
-// TEAM PERFORMANCE — how each person is doing, from a manager's / CEO's angle.
+// TEAM PERFORMANCE   how each person is doing, from a manager's / CEO's angle.
 //
 // For the chosen month (or the 3 / 6 months up to it), per person:
 //   tasks      done on time · done late · overdue (missed and still open)
@@ -19,7 +19,7 @@ import { toDateString, monthRange, addDays } from '../utils/dates.js';
 //
 //   score = the average of whichever of delivery, attendance and review (as %) exist.
 //   Nothing is invented: someone with no tasks and no review is scored on attendance alone.
-//   The business owner is left out — this page is their view of everyone else.
+//   The business owner is left out   this page is their view of everyone else.
 // ============================================================
 
 // "2026-11", 3 → ["2026-09", "2026-10", "2026-11"]

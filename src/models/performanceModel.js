@@ -1,7 +1,7 @@
 import { pool } from '../config/db.js';
 
 // ============================================================
-// Raw numbers for the Team performance page — one row per employee.
+// Raw numbers for the Team performance page   one row per employee.
 // Every query takes the list of employee ids already filtered by the viewer's scope.
 // ============================================================
 

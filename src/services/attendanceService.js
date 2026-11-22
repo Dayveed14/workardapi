@@ -132,7 +132,7 @@ export async function clockIn(auth, coords, ip) {
 
   // The owner has nobody above them to review a flag, so theirs is accepted straight away
   if (!passed && auth.role.isOwner) {
-    await attendanceModel.setReview(id, { status: 'approved', note: 'Owner — no review needed', reviewedBy: auth.userId, reviewedAt: now });
+    await attendanceModel.setReview(id, { status: 'approved', note: 'Owner   no review needed', reviewedBy: auth.userId, reviewedAt: now });
   } else if (!passed) {
     await notifyEmployeeOfFlag(auth.orgId, me.id, reasons.join('; ') || 'Clock-in could not be verified', now);
   }
@@ -142,7 +142,7 @@ export async function clockIn(auth, coords, ip) {
     record,
     message: passed
       ? isLate
-        ? 'Clocked in — you are late today'
+        ? 'Clocked in   you are late today'
         : 'Clocked in. Have a great day!'
       : `Clocked in, but flagged for review: ${record.flag_reason}`,
     id,
@@ -285,7 +285,7 @@ export async function getRegister(auth, scope, date) {
 }
 
 // ============================================================
-// FLAGGED CLOCK-INS — the employee has 24 hours to give their side first
+// FLAGGED CLOCK-INS   the employee has 24 hours to give their side first
 //   waiting  → the employee can accept ("yes, here's why") or dispute ("this is wrong")
 //   ready    → they answered, or 24 hours passed → managers decide (approve / reject)
 //   decided  → approved (counts as present) or rejected (counts as absent)
@@ -313,7 +313,7 @@ async function notifyEmployeeOfFlag(orgId, employeeId, reason, clockInAt) {
   );
   await notifyEmployees(orgId, [employeeId], {
     type: 'attendance.flagged',
-    title: `Your clock-in was flagged — explain by ${formatDeadline(deadline)}`,
+    title: `Your clock-in was flagged   explain by ${formatDeadline(deadline)}`,
     body: reason,
     link: '/attendance',
   });
@@ -341,7 +341,7 @@ async function notifyReviewers(orgId, record, response, explanation) {
   );
 }
 
-// The flagged clock-ins the viewer may decide on — never their own
+// The flagged clock-ins the viewer may decide on   never their own
 export async function listFlagged(auth) {
   const scope = auth.permissions['attendance.review'];
   const condition = scopeCondition(scope, auth.employee);
@@ -362,7 +362,7 @@ export async function explain(auth, attendanceId, { response, reason }) {
   const flaggedAndWaiting = record.review_status === 'pending';
   if (flaggedAndWaiting) {
     if (new Date() >= deadlineOf(record)) {
-      throw new AppError(409, `The ${EXPLAIN_HOURS} hours to explain have passed — it is with your manager now`);
+      throw new AppError(409, `The ${EXPLAIN_HOURS} hours to explain have passed   it is with your manager now`);
     }
   } else if (record.is_late && !record.is_flagged) {
     if (response !== 'accept') throw new AppError(422, 'For a late day, just give the reason', { response: 'Choose “That’s right”' });
@@ -380,7 +380,7 @@ export async function explain(auth, attendanceId, { response, reason }) {
     details: `${record.work_date}: ${reason}`,
   });
 
-  // A flagged one is now ready for managers — tell them, with the reason
+  // A flagged one is now ready for managers   tell them, with the reason
   if (flaggedAndWaiting) {
     const employee = await employeeModel.findById(auth.orgId, me.id);
     await notifyReviewers(auth.orgId, { ...record, first_name: employee.first_name, last_name: employee.last_name }, response, reason);

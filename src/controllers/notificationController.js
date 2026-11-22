@@ -6,7 +6,7 @@ export const list = asyncHandler(async (req, res) => {
   res.json(await notificationService.listMine(req.auth));
 });
 
-// GET /api/notifications/count  (cheap — the bell asks every ~30 seconds)
+// GET /api/notifications/count  (cheap   the bell asks every ~30 seconds)
 export const count = asyncHandler(async (req, res) => {
   res.json(await notificationService.countMine(req.auth));
 });

@@ -54,7 +54,7 @@ export const demoRequestSchema = z.object({
   company: optionalText(160),
   companySize: z.enum(['1-10', '11-50', '51-200', '201-500', '500+']).optional().nullable(),
   message: optionalText(1000),
-  // A hidden field people never fill in — bots usually do
+  // A hidden field people never fill in   bots usually do
   website: z.string().max(0).optional(),
 });
 

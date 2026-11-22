@@ -162,7 +162,7 @@ export async function listAuditLogs(orgId, query) {
 }
 
 // ---------- Public holidays (not counted as absent on attendance) ----------
-// Nigeria's fixed-date public holidays. Easter, Eid and Maulud move every year —
+// Nigeria's fixed-date public holidays. Easter, Eid and Maulud move every year  
 // add those yourself once the government announces them.
 const FIXED_NG_HOLIDAYS = [
   ['01-01', "New Year's Day"],

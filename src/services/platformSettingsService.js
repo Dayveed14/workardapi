@@ -5,7 +5,7 @@ import { requestRebuild } from './deployHookService.js';
 import AppError from '../utils/AppError.js';
 
 // ============================================================
-// PRICES & TRIAL LENGTH — editable by the super admin, no deploy needed.
+// PRICES & TRIAL LENGTH   editable by the super admin, no deploy needed.
 //
 // config/plans.js holds the DEFAULTS. Saved values (platform_settings) are laid
 // over them when the API starts and right after a change, so everything that

@@ -208,7 +208,7 @@ export async function voidInvoice(auth, id) {
   return getInvoice(auth, id);
 }
 
-// Only drafts can be deleted — anything sent stays on record (void it instead)
+// Only drafts can be deleted   anything sent stays on record (void it instead)
 export async function deleteInvoice(auth, id) {
   const invoice = await getInvoiceOrFail(auth.orgId, id);
   if (invoice.status !== 'draft') throw new AppError(409, 'Only draft invoices can be deleted. Void sent invoices instead.');
@@ -230,7 +230,7 @@ export async function getPublicInvoice(token) {
     brandingModel.findAcceptance(invoice.id),
   ]);
 
-  // Only what the customer should see — no internal ids or notes about staff
+  // Only what the customer should see   no internal ids or notes about staff
   return {
     invoice_number: invoice.invoice_number,
     display_status: invoice.display_status,
@@ -264,7 +264,7 @@ export async function getPublicInvoice(token) {
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 
 // A ready-to-edit email for this invoice. Makes sure the customer link exists, but does NOT
-// mark the invoice sent — that happens only when the email actually goes (markSentByEmail).
+// mark the invoice sent   that happens only when the email actually goes (markSentByEmail).
 export async function emailDraft(auth, id) {
   const invoice = await getInvoiceOrFail(auth.orgId, id);
   if (invoice.status === 'void') throw new AppError(409, 'This invoice has been voided');

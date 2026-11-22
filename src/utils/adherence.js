@@ -1,14 +1,14 @@
 import { addDays, parseDate, toDateString } from './dates.js';
 
 // ============================================================
-// MONTHLY ATTENDANCE ADHERENCE — one person, one month. Pure maths, no database.
+// MONTHLY ATTENDANCE ADHERENCE   one person, one month. Pure maths, no database.
 //
 // Every working day (Mon–Fri) from the 1st (or the person's start date) up to
 // today counts as ONE of:
 //   onTime   clocked in, not late
 //   late     clocked in after the branch start time (+ grace)
 //   absent   no clock-in (or the clock-in was rejected by a manager)
-//   onLeave  approved leave — not held against them
+//   onLeave  approved leave   not held against them
 // Public holidays are skipped entirely. Today only counts once they've clocked in
 // (the day isn't over yet).
 //

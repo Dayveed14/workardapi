@@ -31,7 +31,7 @@ export async function getPay(auth, employeeId) {
       )
     : null;
 
-  // The Paystack recipient code is internal — not needed in the browser
+  // The Paystack recipient code is internal   not needed in the browser
   if (pay) delete pay.paystack_recipient_code;
   return { pay, items, preview };
 }
@@ -42,7 +42,7 @@ export async function savePay(auth, employeeId, data) {
     await employeePayModel.save(auth.orgId, employee.id, data, db);
     await employeePayModel.replaceItems(auth.orgId, employee.id, data.items, db);
   });
-  // Salary amounts are NOT written to the activity log — only that it changed
+  // Salary amounts are NOT written to the activity log   only that it changed
   await auditModel.log({
     orgId: auth.orgId,
     userId: auth.userId,

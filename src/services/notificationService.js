@@ -5,7 +5,7 @@ import { sendEmail } from './emailService.js';
 import { scopeCondition } from '../utils/scope.js';
 
 // ============================================================
-// NOTIFICATIONS — the bell in the top bar (and the emails that go with some of them)
+// NOTIFICATIONS   the bell in the top bar (and the emails that go with some of them)
 //   notify(orgId, userIds, { type, title, body, link, actorUserId })
 // The person who caused it is never notified about their own action.
 // A failed notification never stops the action that caused it.
@@ -39,7 +39,7 @@ export const markRead = (auth, id) => notificationModel.markRead(auth.orgId, aut
 export const markAllRead = (auth) => notificationModel.markAllRead(auth.orgId, auth.userId);
 
 // Everyone in the organisation whose `permissionKey` scope covers this employee
-// (e.g. the team supervisor, HR, the owner) — never the employee themselves.
+// (e.g. the team supervisor, HR, the owner)   never the employee themselves.
 // Used to tell the right managers about something without spamming the whole company.
 export async function reviewersFor(orgId, employeeId, permissionKey) {
   const [rows] = await pool.query(

@@ -48,7 +48,7 @@ export const acknowledge = asyncHandler(async (req, res) => {
   res.json(await announcementService.acknowledge(req.auth, req.params.id));
 });
 
-// GET /api/announcements/:id/readers   (who has seen it — author & group managers)
+// GET /api/announcements/:id/readers   (who has seen it   author & group managers)
 export const readers = asyncHandler(async (req, res) => {
   res.json(await announcementService.readers(req.auth, req.params.id));
 });

@@ -9,7 +9,7 @@ import { env } from '../config/env.js';
 import AppError from '../utils/AppError.js';
 
 // ============================================================
-// MAIL ACCOUNTS — connecting a person's own Gmail / Outlook (OAuth), keeping its tokens
+// MAIL ACCOUNTS   connecting a person's own Gmail / Outlook (OAuth), keeping its tokens
 // fresh, and disconnecting.
 //
 // Connecting, step by step:

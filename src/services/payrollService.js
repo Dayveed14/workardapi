@@ -7,7 +7,7 @@
 //
 // - DRAFT: numbers can be recalculated and one-off bonus/deductions added.
 // - APPROVE: maker–checker. The person who prepared the run can't approve it
-//   (unless they are the Owner — so a one-person business can still run payroll).
+//   (unless they are the Owner   so a one-person business can still run payroll).
 //   Bank details are copied onto each payslip at this moment.
 // - PAY: either "mark as paid" (bank bulk-upload / cash) or Paystack transfers
 //   (see payoutService.js).
@@ -62,7 +62,7 @@ export async function updateSettings(auth, data) {
   return getSettings(auth.orgId);
 }
 
-// Saves the business's Paystack secret key — encrypted — after checking it works
+// Saves the business's Paystack secret key   encrypted   after checking it works
 export async function connectPaystack(auth, { secretKey }) {
   await paystackService.listBanks(secretKey); // throws if the key is wrong
   await payrollSettingsModel.setPaystackKey(auth.orgId, { encrypted: encrypt(secretKey), last4: secretKey.slice(-4) });
@@ -187,7 +187,7 @@ export async function createRun(auth, { period, copyFrom }) {
     let copied = null;
     if (copyFrom) {
       const source = await getRunOrFail(auth.orgId, copyFrom, {}, db);
-      if (source.status === 'cancelled') throw new AppError(422, 'That payroll was cancelled — copy from another month');
+      if (source.status === 'cancelled') throw new AppError(422, 'That payroll was cancelled   copy from another month');
       if (source.period === period) throw new AppError(422, 'Choose a different month to copy into');
       copied = adjustmentsOf(await payrollRunModel.listItems(source.id, db));
     }
@@ -227,7 +227,7 @@ export async function adjustItem(auth, itemId, { bonusKobo, oneOffDeductionKobo 
     const settings = settingsForCalc(await payrollSettingsModel.get(auth.orgId, db));
     const { to } = monthRange(run.period);
     const row = (await employeePayModel.listPayable(auth.orgId, to, db)).find((r) => r.employee_id === item.employee_id);
-    if (!row) throw new AppError(409, 'This employee is no longer payable — recalculate the payroll');
+    if (!row) throw new AppError(409, 'This employee is no longer payable   recalculate the payroll');
 
     const days = { daysInPeriod: item.days_in_period, daysPayable: item.days_payable, unpaidLeaveDays: item.unpaid_leave_days };
     // keep this month's loan / advance repayments that are already on the payslip
@@ -306,7 +306,7 @@ export async function afterPaid(orgId, runId, userId = null) {
 }
 
 // Salaries (gross) + employer pension go into Finance as expenses.
-// request_id makes this safe to call twice — the entries are only created once.
+// request_id makes this safe to call twice   the entries are only created once.
 async function recordExpenses(orgId, run, userId) {
   if (run.expenses_recorded) return;
   const categories = await financeModel.listCategories(orgId);
@@ -336,7 +336,7 @@ async function recordExpenses(orgId, run, userId) {
         recordedBy: userId,
       });
     } catch (err) {
-      if (err.code !== 'ER_DUP_ENTRY') throw err; // already recorded — fine
+      if (err.code !== 'ER_DUP_ENTRY') throw err; // already recorded   fine
     }
   }
   await payrollRunModel.setStatus(run.id, run.status, { expenses_recorded: 1 });

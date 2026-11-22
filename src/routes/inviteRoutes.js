@@ -7,7 +7,7 @@ import { acceptInviteSchema } from '../validators/authSchemas.js';
 const router = Router();
 const limiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 30, standardHeaders: 'draft-7', legacyHeaders: false });
 
-// Public — the person isn't logged in yet
+// Public   the person isn't logged in yet
 router.get('/:token', limiter, inviteController.getInvite);
 router.post('/:token/accept', limiter, validate(acceptInviteSchema), inviteController.acceptInvite);
 

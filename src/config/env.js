@@ -1,7 +1,7 @@
 import 'dotenv/config';
 
 // Every date in the app ("today", late clock-ins) uses this timezone.
-// Set before anything else reads the clock — import this module first.
+// Set before anything else reads the clock   import this module first.
 process.env.TZ = process.env.APP_TIMEZONE || 'Africa/Lagos';
 
 const isProd = process.env.NODE_ENV === 'production';
@@ -69,7 +69,7 @@ export const env = Object.freeze({
     host: str('DB_HOST', 'localhost'),
     port: num('DB_PORT', 3306),
     user: str('DB_USER', 'root'),
-    password: process.env.DB_PASSWORD ?? '', // not trimmed — passwords may contain spaces
+    password: process.env.DB_PASSWORD ?? '', // not trimmed   passwords may contain spaces
     database: str('DB_NAME', 'workard'),
     ssl: bool('DB_SSL'),
     sslCa: str('DB_SSL_CA') || undefined,
@@ -89,15 +89,15 @@ export const env = Object.freeze({
     from: str('EMAIL_FROM', 'Workard <noreply@fixer.com>'),
   }),
 
-  // Phase 3 — payroll
+  // Phase 3   payroll
   encryptionKey: requiredInProd('ENCRYPTION_KEY'),
   paystackBaseUrl: stripSlash(str('PAYSTACK_BASE_URL', 'https://api.paystack.co')),
   apiPublicUrl: stripSlash(str('API_PUBLIC_URL', `http://localhost:${port}`)),
 
-  // Phase 3B — daily task jobs
+  // Phase 3B   daily task jobs
   cronSecret: requiredInProd('CRON_SECRET'),
 
-  // Plans & billing — WORKARD'S OWN Paystack secret key (organisations pay their yearly plan into it).
+  // Plans & billing   WORKARD'S OWN Paystack secret key (organisations pay their yearly plan into it).
   // Not the same as the keys businesses add for payroll.
   // Plans & payment switch. false (default) = Workard is free for everyone (early access).
   // true = new organisations get a free trial, then pay. Organisations that signed up while
@@ -128,9 +128,9 @@ export const env = Object.freeze({
     google: Object.freeze({ clientId: str('GOOGLE_CLIENT_ID'), clientSecret: str('GOOGLE_CLIENT_SECRET') }),
     microsoft: Object.freeze({ clientId: str('MICROSOFT_CLIENT_ID'), clientSecret: str('MICROSOFT_CLIENT_SECRET') }),
     // Reading Gmail needs Google's restricted-scope verification + yearly security assessment.
-    //   off       — Gmail: send only (default)
-    //   workspace — inbox for Google Workspace accounts (their admin trusts Workard); personal Gmail: send only
-    //   all       — inbox for every Gmail account (after the assessment)
+    //   off         Gmail: send only (default)
+    //   workspace   inbox for Google Workspace accounts (their admin trusts Workard); personal Gmail: send only
+    //   all         inbox for every Gmail account (after the assessment)
     googleInbox: oneOf('MAIL_GOOGLE_INBOX', ['off', 'workspace', 'all'], 'off'),
     // Tests point these at fake servers; leave empty in real use
     googleAuthBase: str('MAIL_GOOGLE_AUTH_BASE', 'https://accounts.google.com'),

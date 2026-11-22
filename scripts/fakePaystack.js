@@ -41,7 +41,7 @@ export function startFakePaystack({ validKey, billingKey }) {
     return sub;
   };
 
-  // ---- A pretend checkout page (no API key — it's the page the customer sees) ----
+  // ---- A pretend checkout page (no API key   it's the page the customer sees) ----
   app.get('/checkout/:reference', (req, res) => {
     const tx = state.transactions[req.params.reference];
     if (!tx) return res.status(404).send('Unknown payment');

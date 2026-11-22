@@ -13,8 +13,8 @@ async function start() {
     process.exit(1);
   }
 
-  if (!env.resend.apiKey) console.log('ℹ RESEND_API_KEY not set — emails will be printed here instead of sent');
-  if (!cloudinaryEnabled) console.log('ℹ Cloudinary not set — document & photo uploads are disabled');
+  if (!env.resend.apiKey) console.log('ℹ RESEND_API_KEY not set   emails will be printed here instead of sent');
+  if (!cloudinaryEnabled) console.log('ℹ Cloudinary not set   document & photo uploads are disabled');
 
   app.listen(env.port, () => {
     console.log(`✔ Workard API running on http://localhost:${env.port} (timezone ${env.timezone})`);

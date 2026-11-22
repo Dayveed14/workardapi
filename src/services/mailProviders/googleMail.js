@@ -3,11 +3,11 @@ import { buildMime, toBase64Url, fromBase64Url } from '../../utils/mime.js';
 import { call, readIdToken, parseAddressList, MailProviderError, MISSING_PERMISSION } from './common.js';
 
 // ============================================================
-// GMAIL — Google OAuth + the Gmail API. Same job names as microsoftMail.js (see common.js).
+// GMAIL   Google OAuth + the Gmail API. Same job names as microsoftMail.js (see common.js).
 //
 // Permissions (scopes):
-//   gmail.send    — "sensitive": app verification only. Everyone gets this.
-//   gmail.modify  — "restricted": read the inbox, mark read. Asked for only when the inbox
+//   gmail.send      "sensitive": app verification only. Everyone gets this.
+//   gmail.modify    "restricted": read the inbox, mark read. Asked for only when the inbox
 //                   is allowed (MAIL_GOOGLE_INBOX), because it needs Google's yearly assessment.
 // ============================================================
 

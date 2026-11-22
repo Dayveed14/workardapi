@@ -12,7 +12,7 @@ import { env } from '../config/env.js';
 import AppError from '../utils/AppError.js';
 
 // ============================================================
-// OFFBOARDING — someone leaving the company
+// OFFBOARDING   someone leaving the company
 //
 //   RESIGNATION  the employee clicks "Resign" (Requests → Resignation), or HR records it
 //                → the notice period starts (Settings: organizations.notice_days, default 30)
@@ -23,7 +23,7 @@ import AppError from '../utils/AppError.js';
 //   TERMINATION  HR clicks Exit → "With a 24-hour checklist"
 //                → the person is told (kindly) and gets the checklist, due within 24 hours
 //
-//   Either way their log-in stops at `ends_at` — automatically (the 15-minute job),
+//   Either way their log-in stops at `ends_at`   automatically (the 15-minute job),
 //   or earlier when HR clicks "Exit now". Their records stay.
 //
 // Who: HR / owner (onboarding.manage) run it; starting one for someone needs employees.exit
@@ -103,7 +103,7 @@ async function createOffboarding(auth, employee, { exitType, reason, lastDay, en
       endsAt,
     });
   } catch (err) {
-    if (err.code === 'ER_DUP_ENTRY') throw new AppError(409, `${employee.first_name} is already leaving — see Offboarding`);
+    if (err.code === 'ER_DUP_ENTRY') throw new AppError(409, `${employee.first_name} is already leaving   see Offboarding`);
     throw err;
   }
 }
@@ -111,7 +111,7 @@ async function createOffboarding(auth, employee, { exitType, reason, lastDay, en
 // The employee resigns. Their last day = today + the notice period.
 export async function resign(auth, { reason }) {
   if (!auth.employee) throw new AppError(400, 'Your account is not linked to an employee profile');
-  if (auth.role.isOwner) throw new AppError(409, 'The owner can’t resign here — transfer ownership first');
+  if (auth.role.isOwner) throw new AppError(409, 'The owner can’t resign here   transfer ownership first');
   const employee = await employeeModel.findById(auth.orgId, auth.employee.id);
   const days = await offboardingModel.noticeDays(auth.orgId);
   const lastDay = addDays(toDateString(), days);
@@ -121,7 +121,7 @@ export async function resign(auth, { reason }) {
   await tellManagers(
     auth.orgId,
     employee.id,
-    { type: 'offboarding.resigned', title: `${name(employee)} has resigned — last day ${formatDate(lastDay)}`, body: reason?.slice(0, 200) || 'Send them an offboarding checklist.', link: link(id), actorUserId: auth.userId },
+    { type: 'offboarding.resigned', title: `${name(employee)} has resigned   last day ${formatDate(lastDay)}`, body: reason?.slice(0, 200) || 'Send them an offboarding checklist.', link: link(id), actorUserId: auth.userId },
     (p) => resignationReceivedEmail({ firstName: p.name.split(' ')[0], employeeName: name(employee), lastDay: formatDate(lastDay), reason, link: `${env.clientUrls[0]}${link(id)}` })
   );
   return get(auth, id);
@@ -160,7 +160,7 @@ export async function sendChecklist(auth, id, templateId) {
   requireManage(auth);
   const o = await getVisible(auth, id);
   if (!['notice', 'in_progress'].includes(o.status)) throw new AppError(409, 'This offboarding is finished');
-  if (o.template_name) throw new AppError(409, 'A checklist was already sent — add or remove items instead');
+  if (o.template_name) throw new AppError(409, 'A checklist was already sent   add or remove items instead');
   const template = await onboardingModel.findTemplate(auth.orgId, templateId);
   if (!template || template.kind !== 'offboarding') throw new AppError(422, 'Choose an offboarding checklist', { templateId: 'Choose a checklist' });
   const items = await onboardingModel.listTemplateItems(templateId);
@@ -240,7 +240,7 @@ export async function setItemDone(auth, itemId, { done, note }) {
     await tellManagers(auth.orgId, o.employee_id, {
       type: 'offboarding.done',
       title: `${name(o)}’s offboarding checklist is complete`,
-      body: `They leave on ${formatDate(o.last_day)} — or click “Exit now”.`,
+      body: `They leave on ${formatDate(o.last_day)}   or click “Exit now”.`,
       link: link(o.id),
       actorUserId: auth.userId,
     });

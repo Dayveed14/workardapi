@@ -1,8 +1,8 @@
 // ============================================================
-// PLANS — what each subscription includes, paid monthly or yearly.
+// PLANS   what each subscription includes, paid monthly or yearly.
 // Change prices, features or limits HERE only; the API and the
 // pricing on the home page both read from this list (the client
-// keeps a copy in src/config/plans.js — keep them in step).
+// keeps a copy in src/config/plans.js   keep them in step).
 //
 // Features (each one switches on part of the app):
 //   hr        employees, attendance & clock-in, leave, documents, onboarding

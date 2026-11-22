@@ -29,7 +29,7 @@ export const send = asyncHandler(async (req, res) => {
   res.json(await invoiceService.sendInvoice(req.auth, req.params.id, req.body));
 });
 
-// GET /api/invoices/:id/email-draft — a ready-to-edit email for sending from my own Gmail/Outlook
+// GET /api/invoices/:id/email-draft   a ready-to-edit email for sending from my own Gmail/Outlook
 export const emailDraft = asyncHandler(async (req, res) => {
   res.json(await invoiceService.emailDraft(req.auth, req.params.id));
 });
@@ -67,7 +67,7 @@ export const updateSettings = asyncHandler(async (req, res) => {
   res.json(await invoiceService.updateSettings(req.auth, req.body));
 });
 
-// GET /api/public/invoices/:token  (no login — the customer's view)
+// GET /api/public/invoices/:token  (no login   the customer's view)
 export const getPublic = asyncHandler(async (req, res) => {
   res.json(await invoiceService.getPublicInvoice(req.params.token));
 });

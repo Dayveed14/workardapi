@@ -61,7 +61,7 @@ export async function createEntry(auth, data) {
     action: `${data.type}.recorded`,
     entityType: 'finance_entry',
     entityId: id,
-    details: `${category.name}: ${formatNaira(data.amountKobo)} — ${data.description}`,
+    details: `${category.name}: ${formatNaira(data.amountKobo)}   ${data.description}`,
   });
   return financeModel.findEntry(auth.orgId, id);
 }
@@ -69,7 +69,7 @@ export async function createEntry(auth, data) {
 export async function deleteEntry(auth, id) {
   const entry = await financeModel.findEntry(auth.orgId, id);
   if (!entry) throw new AppError(404, 'Entry not found');
-  // Salaries & pension come from a paid payroll — deleting them here would make profit wrong
+  // Salaries & pension come from a paid payroll   deleting them here would make profit wrong
   if (entry.request_id?.startsWith('payroll-')) {
     throw new AppError(400, 'This cost was recorded by payroll and can’t be deleted here.');
   }
@@ -81,7 +81,7 @@ export async function deleteEntry(auth, id) {
     action: `${entry.type}.deleted`,
     entityType: 'finance_entry',
     entityId: entry.id,
-    details: `${entry.category_name}: ${formatNaira(entry.amount_kobo)} — ${entry.description}`,
+    details: `${entry.category_name}: ${formatNaira(entry.amount_kobo)}   ${entry.description}`,
   });
 }
 

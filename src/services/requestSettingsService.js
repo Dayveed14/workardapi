@@ -4,7 +4,7 @@ import { DEFAULT_RULES } from '../config/requestRules.js';
 import { formatNaira } from '../utils/money.js';
 
 // ============================================================
-// LOANS & ADVANCES SETTINGS — each company sets its own:
+// LOANS & ADVANCES SETTINGS   each company sets its own:
 //   loans:    on/off · up to X% of a year's basic pay (+ an optional ₦ ceiling) · months · % flat interest
 //   advances: on/off · up to X% of a month's basic pay · months to take it back · % interest
 // New companies (and anyone who never changed them) use DEFAULT_RULES.
@@ -51,6 +51,6 @@ export async function updateRules(auth, data) {
 
 export async function resetRules(auth) {
   await requestSettingModel.remove(auth.orgId);
-  await auditModel.log({ orgId: auth.orgId, userId: auth.userId, action: 'requests.settings_updated', details: `back to the defaults — ${describe(DEFAULT_RULES)}` });
+  await auditModel.log({ orgId: auth.orgId, userId: auth.userId, action: 'requests.settings_updated', details: `back to the defaults   ${describe(DEFAULT_RULES)}` });
   return getRules(auth.orgId);
 }

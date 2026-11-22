@@ -18,7 +18,7 @@ import AppError from '../utils/AppError.js';
 //
 //   self_review ──► manager_review ──► acknowledgement ──► completed
 //   (employee rates   (manager rates,     (employee reads it,
-//    themselves —      writes summary      adds a comment,
+//    themselves        writes summary      adds a comment,
 //    optional)         & goals)            confirms)
 //   Any step before "completed" can be cancelled by the manager.
 //
@@ -32,7 +32,7 @@ import AppError from '../utils/AppError.js';
 
 const me = (auth) => auth.employee?.id ?? -1;
 
-// Has anyone filled the review in? (a cancelled one counts as empty — it's already void)
+// Has anyone filled the review in? (a cancelled one counts as empty   it's already void)
 const hasWork = (review) => review.status !== 'cancelled' && Boolean(review.self_submitted_at || review.manager_submitted_at);
 const canSetup = (auth) => Boolean(auth.permissions['reviews.setup']);
 
@@ -95,8 +95,8 @@ export async function buildFacts(employeeId, periodStart, periodEnd) {
 const reviewLink = (id) => `${env.clientUrls[0]}/reviews/${id}`;
 
 const REVIEW_BELL = {
-  self_review: 'Your performance review has started — rate yourself',
-  acknowledgement: 'Your performance review is ready — read & confirm',
+  self_review: 'Your performance review has started   rate yourself',
+  acknowledgement: 'Your performance review is ready   read & confirm',
 };
 
 async function emailEmployee(orgId, review, stage) {
@@ -142,7 +142,7 @@ export async function listReviews(auth, query) {
   const filters = { ...query };
   if (query.view === 'mine') filters.employeeId = me(auth);
   const rows = await reviewModel.list(auth.orgId, visibleCondition(auth), filters);
-  // Lists only need who/when/score — never the written parts (they may be unfinished drafts)
+  // Lists only need who/when/score   never the written parts (they may be unfinished drafts)
   return rows.map(({ self_summary, manager_summary, goals, employee_comment, facts, ...row }) => row); // eslint-disable-line no-unused-vars
 }
 
@@ -174,7 +174,7 @@ export async function startReviews(auth, { period, employeeIds }) {
   const settings = await getSettings(auth.orgId);
   const isQuarter = period.includes('Q');
   if (isQuarter !== (settings.frequency === 'quarterly')) {
-    throw new AppError(422, `Reviews are ${settings.frequency} — choose a ${isQuarter ? 'month' : 'quarter'}`, { period: 'Wrong kind of period' });
+    throw new AppError(422, `Reviews are ${settings.frequency}   choose a ${isQuarter ? 'month' : 'quarter'}`, { period: 'Wrong kind of period' });
   }
   if (!settings.criteria.length) throw new AppError(409, 'Add review criteria in Settings → Reviews first');
 
@@ -371,7 +371,7 @@ export async function deleteReview(auth, id, { reason } = {}) {
     action: 'review.deleted',
     entityType: 'employee',
     entityId: review.employee_id,
-    details: `${name} — ${review.period} (${review.status.replace('_', ' ')})${cleanReason ? `. Reason: ${cleanReason}` : ''}`,
+    details: `${name}   ${review.period} (${review.status.replace('_', ' ')})${cleanReason ? `. Reason: ${cleanReason}` : ''}`,
   });
   // A review they took part in disappearing shouldn't be a surprise
   if (work) {

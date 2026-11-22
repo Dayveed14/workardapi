@@ -20,7 +20,7 @@ import { toDateString, addDays } from '../utils/dates.js';
 import AppError from '../utils/AppError.js';
 
 // ============================================================
-// SUPER ADMIN — running Workard the business.
+// SUPER ADMIN   running Workard the business.
 // Companies, users, payments, announcements to owners, demo requests.
 // Admins see account details and COUNTS, never a company's own records;
 // looking inside needs the owner's permission (supportService).
@@ -267,7 +267,7 @@ export const listAnnouncements = () => demoRequestModel.listAnnouncements();
 // ---------- Demo requests (from the website) ----------
 export async function createDemoRequest(data) {
   if ((await demoRequestModel.countRecentFromEmail(data.email)) >= 3) {
-    return { message: 'Thanks — we already have your request and will be in touch soon.' };
+    return { message: 'Thanks   we already have your request and will be in touch soon.' };
   }
   await demoRequestModel.create(data);
   // Tell every super admin

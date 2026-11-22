@@ -11,7 +11,7 @@ import { notify } from './notificationService.js';
 import AppError from '../utils/AppError.js';
 
 // ============================================================
-// INVOICE BRANDING — logo, brand colour, the business's signature,
+// INVOICE BRANDING   logo, brand colour, the business's signature,
 // and customers accepting an invoice (name + drawn signature + note).
 // ============================================================
 

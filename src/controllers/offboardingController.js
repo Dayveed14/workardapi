@@ -1,7 +1,7 @@
 import asyncHandler from '../utils/asyncHandler.js';
 import * as offboardingService from '../services/offboardingService.js';
 
-// /api/offboarding — someone leaving (see offboardingService for the rules)
+// /api/offboarding   someone leaving (see offboardingService for the rules)
 export const settings = asyncHandler(async (req, res) => res.json(await offboardingService.getSettings(req.auth)));
 export const setNotice = asyncHandler(async (req, res) => res.json(await offboardingService.setNoticeDays(req.auth, req.body.noticeDays)));
 export const mine = asyncHandler(async (req, res) => res.json(await offboardingService.mine(req.auth)));

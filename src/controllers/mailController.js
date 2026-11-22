@@ -11,7 +11,7 @@ export const connect = asyncHandler(async (req, res) => {
   res.json(await mailAccountService.startConnect(req.auth, req.params.provider, req.body));
 });
 
-// GET /api/mail/oauth/:provider/callback  (Google/Microsoft send the browser here — no log-in cookie needed)
+// GET /api/mail/oauth/:provider/callback  (Google/Microsoft send the browser here   no log-in cookie needed)
 export const callback = asyncHandler(async (req, res) => {
   res.redirect(await mailAccountService.handleCallback(req.params.provider, req.query));
 });

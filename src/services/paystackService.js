@@ -1,6 +1,6 @@
 // ============================================================
 // Talks to Paystack using the BUSINESS'S OWN secret key.
-// Money goes from the business's Paystack balance straight to staff —
+// Money goes from the business's Paystack balance straight to staff  
 // it never passes through Workard.
 //
 // Paystack docs: https://paystack.com/docs/transfers/

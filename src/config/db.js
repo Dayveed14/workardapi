@@ -23,7 +23,7 @@ export const pool = mysql.createPool({
 // Models accept an optional `db` argument so they can run inside a transaction.
 //
 // If MySQL picks this transaction as the loser of a deadlock (two requests
-// locking the same rows at the same moment), it is safely retried — up to 3 times.
+// locking the same rows at the same moment), it is safely retried   up to 3 times.
 // Nothing was saved by the failed attempt, so retrying can't double anything.
 export async function withTransaction(work) {
   for (let attempt = 1; ; attempt += 1) {

@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 import jwt from 'jsonwebtoken';
 import { env } from '../config/env.js';
 
-// ---------- Access token (15 min) — proves who you are on every request ----------
+// ---------- Access token (15 min)   proves who you are on every request ----------
 export function signAccessToken({ userId, orgId }) {
   return jwt.sign({ sub: String(userId), oid: orgId, typ: 'access' }, env.jwt.accessSecret, {
     expiresIn: env.jwt.accessExpires,
@@ -15,7 +15,7 @@ export function verifyAccessToken(token) {
   return payload;
 }
 
-// ---------- Refresh token (7 days) — gets a new access token without logging in ----------
+// ---------- Refresh token (7 days)   gets a new access token without logging in ----------
 export function signRefreshToken(userId) {
   // jti makes each token unique even if two are issued in the same second
   return jwt.sign({ sub: String(userId), jti: crypto.randomUUID() }, env.jwt.refreshSecret, {
@@ -27,7 +27,7 @@ export function verifyRefreshToken(token) {
   return jwt.verify(token, env.jwt.refreshSecret);
 }
 
-// ---------- Challenge token (10 min) — links the "enter your code" step to the right user ----------
+// ---------- Challenge token (10 min)   links the "enter your code" step to the right user ----------
 // It is NOT a login: it only says "user X is in the middle of verifying for purpose Y".
 export function signChallengeToken({ userId, purpose }) {
   return jwt.sign({ sub: String(userId), purpose, typ: 'challenge' }, env.jwt.accessSecret, { expiresIn: '10m' });

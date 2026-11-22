@@ -12,7 +12,7 @@ const EDITABLE = {
 };
 
 // Task + who it's for + who set it + checklist progress.
-// "e" is the ASSIGNED employee — permission scopes are applied to it.
+// "e" is the ASSIGNED employee   permission scopes are applied to it.
 const SELECT_TASK = `
   SELECT t.*,
          e.first_name, e.last_name, e.photo_url, e.job_title, e.user_id AS assignee_user_id,
@@ -190,7 +190,7 @@ export async function statsForEmployee(employeeId, from, to, db = pool) {
   };
 }
 
-// Open tasks due today or earlier, per assignee — for the morning email
+// Open tasks due today or earlier, per assignee   for the morning email
 export async function listDueForDigest(today, db = pool) {
   const [rows] = await db.query(
     `SELECT t.id, t.title, t.due_date, t.priority, t.organization_id,
@@ -213,7 +213,7 @@ export async function setAssignees(taskId, employeeIds, db = pool) {
   await db.query('INSERT IGNORE INTO task_assignees (task_id, employee_id) VALUES ?', [ids.map((id) => [taskId, id])]);
 }
 
-// { taskId: [{ id, first_name, last_name, photo_url, user_id }] } — the lead first
+// { taskId: [{ id, first_name, last_name, photo_url, user_id }] }   the lead first
 export async function assigneesFor(taskIds, db = pool) {
   if (!taskIds.length) return {};
   const [rows] = await db.query(
@@ -262,7 +262,7 @@ export async function removeChecklistItem(itemId, db = pool) {
 }
 
 // ---------- Comments ----------
-// Each comment comes with `mentions`: the people tagged in it (@Name) — [{ user_id, name }]
+// Each comment comes with `mentions`: the people tagged in it (@Name)   [{ user_id, name }]
 export async function listComments(taskId, db = pool) {
   const [rows] = await db.query(
     `SELECT tc.*, u.full_name AS author_name

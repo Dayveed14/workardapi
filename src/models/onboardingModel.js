@@ -2,7 +2,7 @@ import { pool } from '../config/db.js';
 import { DEFAULT_ONBOARDING_TEMPLATES, DEFAULT_OFFBOARDING_TEMPLATES } from '../config/permissions.js';
 
 // ---------- Templates (reusable checklists) ----------
-// kind: 'onboarding' (someone joining) or 'offboarding' (someone leaving) — same tables.
+// kind: 'onboarding' (someone joining) or 'offboarding' (someone leaving)   same tables.
 // Adds the starter checklists of each kind the organisation has none of yet
 export async function ensureDefaults(orgId, db = pool) {
   for (const [kind, defaults] of [['onboarding', DEFAULT_ONBOARDING_TEMPLATES], ['offboarding', DEFAULT_OFFBOARDING_TEMPLATES]]) {

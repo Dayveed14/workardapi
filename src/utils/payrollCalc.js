@@ -1,11 +1,11 @@
 // ============================================================
-// PAYROLL CALCULATOR — one employee, one month. Pure maths, no database.
+// PAYROLL CALCULATOR   one employee, one month. Pure maths, no database.
 // Every amount is in KOBO (whole numbers).
 //
 //  1. Pay for the month   = basic + housing + transport + allowances + bonus
 //                           − proration (joined mid-month / unpaid leave)
 //  2. Pension (employee)  = rate% × (basic + housing + transport)   ← Pension Reform Act
-//     Pension (employer)  = rate% × the same — paid by the company, NOT taken from pay
+//     Pension (employer)  = rate% × the same   paid by the company, NOT taken from pay
 //  3. NHF                 = rate% × basic (only if enabled AND the employee opted in)
 //  4. PAYE                = annual tax on (yearly pay − pension − NHF − rent relief) ÷ 12
 //                           (zero if monthly pay ≤ minimum wage)
@@ -31,7 +31,7 @@ export function annualTax(taxableKobo) {
 /**
  * @param pay       { basic, housing, transport, allowances, otherDeductions, annualRent, nhfOptIn } (kobo)
  * @param settings  { payeEnabled, pensionEnabled, pensionEmployeeRate, pensionEmployerRate, nhfEnabled, nhfRate }
- * @param extras    { bonus, oneOffDeduction, payableFraction } — payableFraction = days payable ÷ days in month
+ * @param extras    { bonus, oneOffDeduction, payableFraction }   payableFraction = days payable ÷ days in month
  */
 export function calculatePay(pay, settings, extras = {}) {
   const fraction = extras.payableFraction ?? 1;

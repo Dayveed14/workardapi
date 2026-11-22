@@ -61,7 +61,7 @@ for (const org of orgs) {
        JOIN employees e ON e.id = a.employee_id
        JOIN memberships m ON m.user_id = e.user_id AND m.organization_id = e.organization_id
        JOIN roles r ON r.id = m.role_id AND r.is_owner = 1
-        SET a.review_status = 'approved', a.review_note = 'Owner — no review needed', a.reviewed_at = NOW()
+        SET a.review_status = 'approved', a.review_note = 'Owner   no review needed', a.reviewed_at = NOW()
       WHERE a.organization_id = ? AND a.review_status = 'pending'`,
     [org.id]
   );

@@ -14,7 +14,7 @@ const app = express();
 // Prices & trial length the super admin saved (over the defaults in config/plans.js)
 applySettings().catch((err) => console.error('Could not load platform settings:', err.message));
 
-app.set('trust proxy', env.trustProxy); // real client IP (office Wi-Fi checks, rate limits) — see TRUST_PROXY in .env.example
+app.set('trust proxy', env.trustProxy); // real client IP (office Wi-Fi checks, rate limits)   see TRUST_PROXY in .env.example
 app.use(helmet());
 app.use(
   cors({

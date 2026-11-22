@@ -7,7 +7,7 @@ import * as blogService from '../services/blogService.js';
 import { rebuildConfigured } from '../services/deployHookService.js';
 
 // ============================================================
-// /api/admin — the Workard super admin area (see adminRoutes.js)
+// /api/admin   the Workard super admin area (see adminRoutes.js)
 // ============================================================
 
 // ---------- Log-in ----------

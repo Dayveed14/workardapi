@@ -1,15 +1,15 @@
 // ============================================================
 // NIGERIAN PAYROLL RULES
-// Nigeria Tax Act 2025 — personal income tax, in force from 1 January 2026.
+// Nigeria Tax Act 2025   personal income tax, in force from 1 January 2026.
 //
-// ⚠ Tax law changes. If the rates change, update THIS file only —
+// ⚠ Tax law changes. If the rates change, update THIS file only  
 //   the calculator (utils/payrollCalc.js) reads everything from here.
 //   Have a tax adviser confirm before relying on it for filing.
 // ============================================================
 
 const naira = (n) => n * 100; // amounts below are written in naira, stored in kobo
 
-// Annual PAYE bands — each band is taxed at its own rate
+// Annual PAYE bands   each band is taxed at its own rate
 export const PAYE_BANDS = [
   { upTo: naira(800_000), rate: 0 }, //          first ₦800,000
   { upTo: naira(3_000_000), rate: 15 }, //       next ₦2,200,000
@@ -31,5 +31,5 @@ export const MINIMUM_WAGE_MONTHLY = naira(70_000);
 export const DEFAULT_PAYROLL_SETTINGS = {
   pensionEmployeeRate: 8, //  Pension Reform Act 2014 minimum (employee)
   pensionEmployerRate: 10, // Pension Reform Act 2014 minimum (employer)
-  nhfRate: 2.5, //            National Housing Fund — optional for private employers, needs employee consent
+  nhfRate: 2.5, //            National Housing Fund   optional for private employers, needs employee consent
 };

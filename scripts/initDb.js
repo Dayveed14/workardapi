@@ -26,7 +26,7 @@ const conn = await mysql.createConnection({
 
 await conn.query(sql);
 
-// Changes to existing tables (new columns, new ENUM values) — safe to run every time
+// Changes to existing tables (new columns, new ENUM values)   safe to run every time
 await conn.query(`USE \`${dbName}\``);
 await runUpgrades(conn);
 await conn.end();

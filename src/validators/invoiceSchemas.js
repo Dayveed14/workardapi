@@ -63,7 +63,7 @@ export const paymentSchema = z
     method: z.enum(PAYMENT_METHODS).default('transfer'),
     reference: optionalText(100),
     note: optionalText(255),
-    // A random id from the form — makes the request safe to send twice
+    // A random id from the form   makes the request safe to send twice
     requestId: z.string().trim().min(8).max(64).optional(),
   })
   .transform(({ amount, ...data }) => ({ ...data, amountKobo: nairaToKobo(amount) }));
@@ -97,6 +97,6 @@ export const acceptInvoiceSchema = z.object({
   signature: z
     .string()
     .startsWith('data:image/png;base64,', 'Sign in the box')
-    .max(150_000, 'That signature is too large — clear it and sign again'),
+    .max(150_000, 'That signature is too large   clear it and sign again'),
   note: optionalText(1000),
 });

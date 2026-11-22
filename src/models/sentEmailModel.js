@@ -4,7 +4,7 @@ import { pool } from '../config/db.js';
 // The record of emails sent from Workard: sent_emails + recipients + attachments.
 //
 // WHO CAN SEE AN EMAIL (David's rule): the sender, and Workard users of this company it was
-// sent to (to / cc / their own bcc). Nobody else — not managers, not HR, not the owner.
+// sent to (to / cc / their own bcc). Nobody else   not managers, not HR, not the owner.
 // Every read below goes through VISIBLE, so the rule lives in one place.
 // A bcc'd person sees the email but never the other bcc addresses (see listRecipients).
 // ============================================================
@@ -58,7 +58,7 @@ export async function markFailed(id, error, db = pool) {
   await db.query("UPDATE sent_emails SET status = 'failed', error = ? WHERE id = ?", [String(error || 'Sending failed').slice(0, 490), id]);
 }
 
-// One email — only if this user may see it
+// One email   only if this user may see it
 export async function findVisible(orgId, id, userId, db = pool) {
   const [rows] = await db.query(
     `SELECT se.*, u.full_name AS sender_name, c.name AS customer_name, i.invoice_number,

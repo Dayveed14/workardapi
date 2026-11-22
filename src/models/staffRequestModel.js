@@ -1,6 +1,6 @@
 import { pool } from '../config/db.js';
 
-// Request + who it's for (alias "e" — permission scopes apply to it) + their line manager
+// Request + who it's for (alias "e"   permission scopes apply to it) + their line manager
 const SELECT = `
   SELECT r.*, e.first_name, e.last_name, e.photo_url, e.manager_id, e.user_id AS employee_user_id,
          d.full_name AS decided_by_name, po.full_name AS paid_out_by_name,
@@ -45,7 +45,7 @@ export async function setStatus(orgId, id, fields, db = pool) {
   await db.query(`UPDATE staff_requests SET ${sets.join(', ')} WHERE organization_id = ? AND id = ?`, [...Object.values(fields), orgId, id]);
 }
 
-// Open loans (asked for, approved or being repaid) — they count towards the loan limit
+// Open loans (asked for, approved or being repaid)   they count towards the loan limit
 export async function openLoanTotal(employeeId, db = pool) {
   const [[row]] = await db.query(
     `SELECT COALESCE(SUM(amount_kobo), 0) AS total FROM staff_requests

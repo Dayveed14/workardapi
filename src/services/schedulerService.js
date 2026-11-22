@@ -12,7 +12,7 @@ import { toDateString } from '../utils/dates.js';
 
 // ============================================================
 // DAILY JOBS
-//   1. make today's tasks from repeating tasks   (every check — safe to repeat)
+//   1. make today's tasks from repeating tasks   (every check   safe to repeat)
 //   2. email each person their tasks due/overdue (once per working day, after 7am)
 //
 // server.js runs `runDailyJobs()` at start-up and every 15 minutes.

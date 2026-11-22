@@ -2,7 +2,7 @@ import { env } from '../../config/env.js';
 import { call, readIdToken, MailProviderError, MISSING_PERMISSION } from './common.js';
 
 // ============================================================
-// OUTLOOK — Microsoft sign-in + Microsoft Graph. Same job names as googleMail.js (see common.js).
+// OUTLOOK   Microsoft sign-in + Microsoft Graph. Same job names as googleMail.js (see common.js).
 // "common" sign-in = both Microsoft 365 (work) and personal Outlook.com / Hotmail accounts.
 //
 // Permissions: Mail.Send (send), Mail.ReadWrite (inbox + mark read + reply drafts),
@@ -64,7 +64,7 @@ export async function exchangeCode({ code, codeVerifier }) {
   };
 }
 
-// Microsoft may hand back a NEW refresh token each time — we keep it
+// Microsoft may hand back a NEW refresh token each time   we keep it
 export async function refresh(refreshToken) {
   const data = await call(tokenUrl(), {
     method: 'POST',
@@ -82,7 +82,7 @@ const recipients = (list = []) => list.map((r) => ({ emailAddress: { address: r.
 const fileAttachments = (list = []) =>
   list.map((f) => ({ '@odata.type': '#microsoft.graph.fileAttachment', name: f.filename, contentType: f.mimeType || 'application/octet-stream', contentBytes: f.content.toString('base64') }));
 
-// Draft first, then send — so we learn the message id and conversation (thread) id
+// Draft first, then send   so we learn the message id and conversation (thread) id
 export async function send(token, { to, cc, bcc, subject, html, attachments }) {
   const draft = await call(api('/messages'), {
     method: 'POST',

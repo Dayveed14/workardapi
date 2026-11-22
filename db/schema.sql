@@ -1,5 +1,5 @@
 -- ============================================================
--- Workard — Phase 1 schema
+-- Workard   Phase 1 schema
 -- Every business table has organization_id: that is what keeps
 -- one company's data separate from another's (multi-tenant).
 -- Run: npm run db:init   (or import this file in phpMyAdmin)
@@ -289,7 +289,7 @@ CREATE TABLE IF NOT EXISTS audit_logs (
 ) ENGINE=InnoDB;
 
 -- ============================================================
--- PHASE 2 — CRM, invoicing & finance
+-- PHASE 2   CRM, invoicing & finance
 -- All money is stored in KOBO as whole numbers (BIGINT).
 -- ₦1,250.50 is stored as 125050. Never use floats for money.
 -- ============================================================
@@ -464,7 +464,7 @@ CREATE TABLE IF NOT EXISTS finance_entries (
 ) ENGINE=InnoDB;
 
 -- ============================================================
--- PHASE 3 — Payroll
+-- PHASE 3   Payroll
 -- Money in KOBO (BIGINT), like Phase 2.
 -- ============================================================
 
@@ -590,7 +590,7 @@ CREATE TABLE IF NOT EXISTS payroll_items (
 ) ENGINE=InnoDB;
 
 -- ============================================================
--- PHASE 3B — TASKS & PERFORMANCE REVIEWS
+-- PHASE 3B   TASKS & PERFORMANCE REVIEWS
 -- ============================================================
 
 -- A task assigned to one employee. Optional link to a customer.
@@ -751,7 +751,7 @@ CREATE TABLE IF NOT EXISTS review_scores (
 ) ENGINE=InnoDB;
 
 -- ============================================================
--- PLANS & BILLING — yearly subscription per organisation
+-- PLANS & BILLING   yearly subscription per organisation
 -- ============================================================
 
 -- One row per organisation. Organisations created before plans existed are
@@ -812,7 +812,7 @@ CREATE TABLE IF NOT EXISTS billing_plan_codes (
 ) ENGINE=InnoDB;
 
 -- ============================================================
--- ONBOARDING — checklists for new joiners (and for HR)
+-- ONBOARDING   checklists for new joiners (and for HR)
 -- ============================================================
 
 -- A reusable checklist, e.g. "New employee" or "New manager"
@@ -875,7 +875,7 @@ CREATE TABLE IF NOT EXISTS onboarding_items (
 ) ENGINE=InnoDB;
 
 -- ============================================================
--- OFFBOARDING — someone leaving
+-- OFFBOARDING   someone leaving
 --   resignation: the employee resigns (Requests → Resign) → the notice period starts
 --                (organizations.notice_days, default 30) → HR sends a checklist
 --   termination: HR exits someone with a checklist due within 24 hours
@@ -923,7 +923,7 @@ CREATE TABLE IF NOT EXISTS offboarding_items (
 ) ENGINE=InnoDB;
 
 -- ============================================================
--- PUBLIC HOLIDAYS — days nobody is expected at work (not counted as absent)
+-- PUBLIC HOLIDAYS   days nobody is expected at work (not counted as absent)
 -- ============================================================
 CREATE TABLE IF NOT EXISTS holidays (
   id               BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
@@ -936,7 +936,7 @@ CREATE TABLE IF NOT EXISTS holidays (
 ) ENGINE=InnoDB;
 
 -- ============================================================
--- FLAGGED / LATE CLOCK-INS — the employee's side of the story
+-- FLAGGED / LATE CLOCK-INS   the employee's side of the story
 -- A flagged clock-in waits 24 hours for the employee to accept or dispute it
 -- (with a reason). Then it goes to managers. 'no_response' is added when the
 -- 24 hours run out without an answer. Late (but not flagged) days can also get a reason.
@@ -973,7 +973,7 @@ CREATE TABLE IF NOT EXISTS customer_stage_changes (
 -- ---------- Invoice branding ----------
 -- Logo, brand colour and the business's signature on every invoice.
 -- logo_url / signature_url: a Cloudinary link (or, in development without
--- Cloudinary, the image itself as a data: URL — hence MEDIUMTEXT).
+-- Cloudinary, the image itself as a data: URL   hence MEDIUMTEXT).
 CREATE TABLE IF NOT EXISTS invoice_branding (
   organization_id      BIGINT UNSIGNED PRIMARY KEY,
   logo_url             MEDIUMTEXT NULL,
@@ -1021,7 +1021,7 @@ CREATE TABLE IF NOT EXISTS notifications (
 ) ENGINE=InnoDB;
 
 -- ============================================================
--- ANNOUNCEMENTS — a feed like Google Classroom: posts to a group, with comments
+-- ANNOUNCEMENTS   a feed like Google Classroom: posts to a group, with comments
 -- audience_type / audience_id: who it's for (see utils/audience.js)
 -- ============================================================
 CREATE TABLE IF NOT EXISTS announcements (
@@ -1067,7 +1067,7 @@ CREATE TABLE IF NOT EXISTS announcement_reads (
 ) ENGINE=InnoDB;
 
 -- ============================================================
--- STAFF REQUESTS — salary advances & loans, repaid through payroll
+-- STAFF REQUESTS   salary advances & loans, repaid through payroll
 --   pending → approved (line manager) → paid_out (payroll paid the money) → repaid
 --   (or rejected / cancelled)
 -- Amounts in kobo. A loan's interest is flat: total = amount × (1 + rate).
@@ -1129,7 +1129,7 @@ CREATE TABLE IF NOT EXISTS staff_request_repayments (
 ) ENGINE=InnoDB;
 
 -- ---------- Staff feedback: about my job, complaints, suggestions ----------
--- Anonymous feedback stores NO employee or user — the sender follows it with a
+-- Anonymous feedback stores NO employee or user   the sender follows it with a
 -- private link (only a hash of its token is stored, like a password).
 CREATE TABLE IF NOT EXISTS staff_feedback (
   id               BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
@@ -1161,9 +1161,9 @@ CREATE TABLE IF NOT EXISTS staff_feedback_replies (
 ) ENGINE=InnoDB;
 
 -- ============================================================
--- TEAM RESOURCES — materials for a group (SOPs, sales scripts, brochures, price lists)
+-- TEAM RESOURCES   materials for a group (SOPs, sales scripts, brochures, price lists)
 --   kind 'document' → written in Workard, editable (body = cleaned HTML)
---   kind 'file'     → an uploaded PDF / Word / Excel / image; not editable here —
+--   kind 'file'     → an uploaded PDF / Word / Excel / image; not editable here  
 --                     upload a new version instead
 -- Every edit / new upload keeps the old one in resource_versions.
 -- ============================================================
@@ -1239,7 +1239,7 @@ CREATE TABLE IF NOT EXISTS task_assignees (
 ) ENGINE=InnoDB;
 
 -- ============================================================
--- MEETINGS (video by LiveKit) — for chosen people, a team, a department, a branch or everyone
+-- MEETINGS (video by LiveKit)   for chosen people, a team, a department, a branch or everyone
 --   audience_type 'people' = only the people in meeting_invitees
 --   repeat: a daily stand-up is ONE meeting row that repeats (each day is an "occurrence")
 --   is_standup: the meeting room shows each person's tasks (done / doing / overdue)
@@ -1296,7 +1296,7 @@ CREATE TABLE IF NOT EXISTS meeting_attendance (
 ) ENGINE=InnoDB;
 
 -- ============================================================
--- PLATFORM (Workard itself) — super admins, settings, blog, support access
+-- PLATFORM (Workard itself)   super admins, settings, blog, support access
 -- These are not part of any company. See STRUCTURE.md "Super admin".
 -- ============================================================
 
@@ -1394,7 +1394,7 @@ CREATE TABLE IF NOT EXISTS blog_posts (
 ) ENGINE=InnoDB;
 
 -- ============================================================
--- MAIL — people send email from their own Gmail / Outlook inside Workard
+-- MAIL   people send email from their own Gmail / Outlook inside Workard
 -- (V1: connect a mailbox, send + keep a record, read the inbox live where allowed).
 -- Received email is NEVER stored here; the inbox is fetched live from Google/Microsoft.
 -- ============================================================

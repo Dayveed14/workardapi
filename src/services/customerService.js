@@ -76,7 +76,7 @@ export async function listCustomers(auth, scope, query) {
     limit,
     offset: (page - 1) * limit,
   });
-  // How many in each stage (whole scope, ignoring the search) — for the stage chips
+  // How many in each stage (whole scope, ignoring the search)   for the stage chips
   const condition = scopeCondition(scope, auth.employee);
   const [stageCounts, archivedCount] = await Promise.all([
     customerModel.countByStage(auth.orgId, condition),
@@ -94,7 +94,7 @@ export async function getCustomer(auth, id) {
 
 // ---------- Archive / delete ----------
 // Archive: hidden from the customer list, pickers and dashboard counts; everything kept; can be restored.
-// Delete: only when there are no invoices (money records must keep their customer) — otherwise archive.
+// Delete: only when there are no invoices (money records must keep their customer)   otherwise archive.
 export async function archiveCustomer(auth, id, archive) {
   const customer = await getCustomerOrFail(auth, 'customers.manage', id);
   await customerModel.setArchived(auth.orgId, id, archive ? auth.userId : null);

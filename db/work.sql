@@ -1,5 +1,5 @@
 -- ============================================================
--- Workard — Phase 1 schema
+-- Workard   Phase 1 schema
 -- Every business table has organization_id: that is what keeps
 -- one company's data separate from another's (multi-tenant).
 -- Aiven MySQL import version
@@ -289,7 +289,7 @@ CREATE TABLE IF NOT EXISTS audit_logs (
 ) ENGINE=InnoDB;
 
 -- ============================================================
--- PHASE 2 — CRM, invoicing & finance
+-- PHASE 2   CRM, invoicing & finance
 -- All money is stored in KOBO as whole numbers (BIGINT).
 -- ₦1,250.50 is stored as 125050. Never use floats for money.
 -- ============================================================
@@ -460,7 +460,7 @@ CREATE TABLE IF NOT EXISTS finance_entries (
 ) ENGINE=InnoDB;
 
 -- ============================================================
--- PHASE 3 — Payroll
+-- PHASE 3   Payroll
 -- Money in KOBO (BIGINT), like Phase 2.
 -- ============================================================
 
@@ -586,7 +586,7 @@ CREATE TABLE IF NOT EXISTS payroll_items (
 ) ENGINE=InnoDB;
 
 -- ============================================================
--- PHASE 3B — TASKS & PERFORMANCE REVIEWS
+-- PHASE 3B   TASKS & PERFORMANCE REVIEWS
 -- ============================================================
 
 -- A task assigned to one employee. Optional link to a customer.

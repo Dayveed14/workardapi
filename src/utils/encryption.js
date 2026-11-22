@@ -1,5 +1,5 @@
 // Encrypts secrets we must store (e.g. a business's Paystack secret key) with AES-256-GCM.
-// The key comes from ENCRYPTION_KEY in .env — 64 hex characters. Generate with:
+// The key comes from ENCRYPTION_KEY in .env   64 hex characters. Generate with:
 //   node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
 // If ENCRYPTION_KEY is lost, stored secrets can't be read back (businesses re-enter them).
 import crypto from 'node:crypto';

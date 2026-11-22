@@ -1,6 +1,6 @@
 import { pool } from '../config/db.js';
 
-// Records "who did what". Never throws — a failed log must not break the real action.
+// Records "who did what". Never throws   a failed log must not break the real action.
 export async function log({ orgId, userId, action, entityType, entityId, details }, db = pool) {
   try {
     await db.query(

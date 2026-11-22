@@ -7,7 +7,7 @@ import { memberOfCondition, canTarget } from '../utils/audience.js';
 import AppError from '../utils/AppError.js';
 
 // ============================================================
-// PROJECTS — a set of tasks for a group (team / department / branch / company),
+// PROJECTS   a set of tasks for a group (team / department / branch / company),
 // with progress and a board everyone in the group can follow.
 //   See it:     people in its group, anyone with a task in it, projects.manage "all"
 //   Change it:  anyone whose projects.manage scope covers its group

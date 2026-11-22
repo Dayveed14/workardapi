@@ -51,7 +51,7 @@ export async function setStatus(id, status, extra = {}, db = pool) {
   await db.query(`UPDATE payroll_runs SET ${sets.join(', ')} WHERE id = ?`, [...values, id]);
 }
 
-// Adds up the items into the run's totals (always from the items — never typed in)
+// Adds up the items into the run's totals (always from the items   never typed in)
 export async function refreshTotals(runId, db = pool) {
   await db.query(
     `UPDATE payroll_runs r JOIN (

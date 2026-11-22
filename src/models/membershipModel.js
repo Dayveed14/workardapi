@@ -74,7 +74,7 @@ export async function findContext(userId, orgId, db = pool) {
     locked: Boolean(r.locked_at),
     orgId: r.organization_id,
     role: { id: r.role_id, name: r.role_name, isOwner: !!r.is_owner },
-    // The Owner always has every permission — including ones added in a later update,
+    // The Owner always has every permission   including ones added in a later update,
     // even before `npm run db:sync` has been run
     permissions: r.is_owner
       ? Object.fromEntries(PERMISSION_KEYS.map((k) => [k, 'all']))

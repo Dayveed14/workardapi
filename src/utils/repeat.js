@@ -1,7 +1,7 @@
 import { addDays } from './dates.js';
 
 // ============================================================
-// MEETING REPEATS — one meeting row, many dates ("occurrences").
+// MEETING REPEATS   one meeting row, many dates ("occurrences").
 //
 //   repeat_rule   none | daily | weekdays | weekly | monthly
 //   repeat_every  every N days / weeks / months (1 = every)

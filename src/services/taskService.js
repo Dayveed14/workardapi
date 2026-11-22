@@ -15,7 +15,7 @@ import AppError from '../utils/AppError.js';
 // ============================================================
 // WHO CAN DO WHAT WITH A TASK
 // A task can have several people on it (task_assignees). The first one is the LEAD
-// (tasks.assigned_employee_id) — permission scopes are checked against the lead.
+// (tasks.assigned_employee_id)   permission scopes are checked against the lead.
 //   See it     → you're on it, you created it, or someone on it is inside your
 //                `tasks.view` scope / reports to you
 //   Work on it → (status, checklist ticks, comments, files) anyone on it,
@@ -68,7 +68,7 @@ async function getVisibleTask(auth, id) {
 
 async function canManage(auth, task) {
   if (task.created_by === auth.userId) return true;
-  // A task someone else gave you is theirs to change — you can only work on it
+  // A task someone else gave you is theirs to change   you can only work on it
   if (isOnTask(auth, task)) return false;
   return canAssignTo(auth, task.assigned_employee_id);
 }
@@ -84,7 +84,7 @@ async function requireWork(auth, task) {
 
 const taskLink = (id) => `${env.clientUrls[0]}/tasks/${id}`;
 
-// Tells the people on a task (bell + email) — except whoever made the change. Never blocks the save.
+// Tells the people on a task (bell + email)   except whoever made the change. Never blocks the save.
 async function notifyAssignees(auth, task, employeeIds) {
   const people = (task.assignees || []).filter((a) => employeeIds.includes(a.id) && a.id !== me(auth));
   if (!people.length) return;
@@ -288,7 +288,7 @@ export async function removeChecklistItem(auth, itemId) {
 // Comments are seen by everyone who can see the task.
 // Who gets a NOTIFICATION:
 //   no one tagged  → everyone on the task + whoever set it
-//   @tagged people → ONLY them ("Ada mentioned you on …") — the others still see the comment
+//   @tagged people → ONLY them ("Ada mentioned you on …")   the others still see the comment
 export async function addComment(auth, id, { body, mentionUserIds = [] }) {
   const task = await getVisibleTask(auth, id); // anyone who can see the task can comment
   const allowed = new Set(mentionable(task).map((p) => p.userId));

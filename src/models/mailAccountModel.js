@@ -2,7 +2,7 @@ import { pool } from '../config/db.js';
 
 // ============================================================
 // Connected mailboxes (mail_accounts) and the one-time "Connect" slips (mail_oauth_states).
-// Tokens arrive here already encrypted — this file never sees a plain token.
+// Tokens arrive here already encrypted   this file never sees a plain token.
 // ============================================================
 
 const PUBLIC_COLUMNS = `id, organization_id, user_id, provider, email, display_name, scopes, is_workspace, can_read,
@@ -13,7 +13,7 @@ export async function findForUser(orgId, userId, db = pool) {
   return rows[0] || null;
 }
 
-// With the encrypted tokens — only the mail services use this
+// With the encrypted tokens   only the mail services use this
 export async function findWithTokens(orgId, userId, db = pool) {
   const [rows] = await db.query('SELECT * FROM mail_accounts WHERE organization_id = ? AND user_id = ?', [orgId, userId]);
   return rows[0] || null;

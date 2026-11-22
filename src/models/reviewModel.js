@@ -66,7 +66,7 @@ export async function saveCriteria(orgId, criteria, db = pool) {
 }
 
 // ---------- Reviews ----------
-// "e" is the employee being reviewed — permission scopes are applied to it.
+// "e" is the employee being reviewed   permission scopes are applied to it.
 const SELECT_REVIEW = `
   SELECT r.*, e.first_name, e.last_name, e.job_title, e.photo_url, e.manager_id,
          u.full_name AS reviewer_name
@@ -102,7 +102,7 @@ export async function lock(orgId, id, db) {
   return rows[0] || null;
 }
 
-// Deletes the review (its scores go with it — ON DELETE CASCADE)
+// Deletes the review (its scores go with it   ON DELETE CASCADE)
 export async function remove(orgId, id, db = pool) {
   await db.query('DELETE FROM reviews WHERE organization_id = ? AND id = ?', [orgId, id]);
 }
@@ -168,7 +168,7 @@ export async function activeForPeriod(orgId, period, db = pool) {
 }
 
 // How many reviews are waiting on this person: their own (self-assessment / confirm),
-// and — as a manager — reviews inside `managed` that need writing
+// and   as a manager   reviews inside `managed` that need writing
 export async function countWaiting(orgId, employeeId, managed, db = pool) {
   const [rows] = await db.query(
     `SELECT

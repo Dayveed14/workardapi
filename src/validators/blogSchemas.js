@@ -10,7 +10,7 @@ const post = {
   title: z.string().trim().min(3, 'Give the post a title').max(200),
   slug: z.string().trim().max(160).regex(/^[a-z0-9-]*$/, 'Only small letters, numbers and dashes').optional(),
   excerpt: optionalText(400),
-  bodyHtml: z.string().max(3_000_000, 'This post is too long — use smaller images'),
+  bodyHtml: z.string().max(3_000_000, 'This post is too long   use smaller images'),
   coverUrl: z.string().trim().max(500).optional().nullable(),
   category: optionalText(60),
   seoTitle: optionalText(200),

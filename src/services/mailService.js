@@ -17,14 +17,14 @@ import { env } from '../config/env.js';
 import AppError from '../utils/AppError.js';
 
 // ============================================================
-// MAIL — sending from the person's own Gmail / Outlook, the record of what was sent,
+// MAIL   sending from the person's own Gmail / Outlook, the record of what was sent,
 // templates, and the live inbox.
 //
 //   SEND:  check → (same requestId? return it) → save as "sending" → the provider sends →
 //          "sent" (with the provider's ids) or "failed" (with the reason).
 //   WHO SEES A SENT EMAIL: the sender + Workard users it went to (to / cc / own bcc).
 //          The rule lives in sentEmailModel (VISIBLE).
-//   INBOX: fetched live from Google/Microsoft every time — never stored in Workard.
+//   INBOX: fetched live from Google/Microsoft every time   never stored in Workard.
 // ============================================================
 
 export const MAX_ATTACHMENT_BYTES = 3 * 1024 * 1024; // Outlook's simple-send limit; bigger files go as links
@@ -78,7 +78,7 @@ function checkFiles(files = []) {
   return files.map((f) => ({ filename: f.originalname, mimeType: f.mimetype, content: f.buffer, size: f.size }));
 }
 
-// Linked records must belong to this company — and a customer must be one this person can see
+// Linked records must belong to this company   and a customer must be one this person can see
 async function checkLinks(auth, { customerId, employeeId, invoiceId }) {
   if (customerId) await getCustomerOrFail(auth, 'customers.view', customerId);
   if (employeeId && !(await employeeModel.findById(auth.orgId, employeeId))) throw new AppError(404, 'Employee not found');
@@ -276,7 +276,7 @@ export async function deleteTemplate(auth, id) {
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 
-// Fill the gaps — {customer name}, {invoice number}, {amount due}… — for a customer / invoice / employee
+// Fill the gaps   {customer name}, {invoice number}, {amount due}…   for a customer / invoice / employee
 export async function fillTemplate(auth, id, { customerId, invoiceId, employeeId }) {
   const template = await emailTemplateModel.findVisible(auth.orgId, id, auth.userId);
   if (!template) throw new AppError(404, 'Template not found');

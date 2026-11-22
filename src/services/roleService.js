@@ -61,7 +61,7 @@ export async function deleteRole(auth, id) {
 export async function assignRole(auth, employeeId, roleId) {
   const employee = await employeeModel.findById(auth.orgId, employeeId);
   if (!employee) throw new AppError(404, 'Employee not found');
-  if (!employee.user_id) throw new AppError(409, 'This employee has no login yet — send them an invite first');
+  if (!employee.user_id) throw new AppError(409, 'This employee has no login yet   send them an invite first');
 
   const role = await roleModel.findById(auth.orgId, roleId);
   if (!role) throw new AppError(422, 'Role not found', { roleId: 'Choose a role' });

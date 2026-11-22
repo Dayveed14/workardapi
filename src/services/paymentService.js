@@ -1,5 +1,5 @@
 // ============================================================
-// Invoice payments — the most sensitive money code in Phase 2.
+// Invoice payments   the most sensitive money code in Phase 2.
 //
 // Safety checks:
 // 1. IDEMPOTENCY: the form sends a requestId. If the same requestId

@@ -3,7 +3,7 @@ import { optionalText, dateString } from './common.js';
 import { nairaToKobo } from '../utils/money.js';
 
 // Forms send NAIRA (e.g. basic: 300000). The transforms below turn them into
-// KOBO fields (basicKobo: 30000000) for the services — same rule as invoices.
+// KOBO fields (basicKobo: 30000000) for the services   same rule as invoices.
 const naira = (label) =>
   z.coerce
     .number({ invalid_type_error: `${label} must be a number` })

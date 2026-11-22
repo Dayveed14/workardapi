@@ -1,6 +1,6 @@
 import { pool } from '../config/db.js';
 
-// The team row (for permission checks) — null if not in this organisation
+// The team row (for permission checks)   null if not in this organisation
 export async function findTeam(orgId, teamId, db = pool) {
   const [rows] = await db.query('SELECT * FROM teams WHERE organization_id = ? AND id = ?', [orgId, teamId]);
   return rows[0] || null;

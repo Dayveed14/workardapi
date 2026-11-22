@@ -18,7 +18,7 @@ const manage = requirePermission('customers.manage');
 
 // Fixed paths first (before "/:id")
 router.get('/', view, validate(listCustomersSchema, 'query'), customerController.list);
-// Every customer's name (for the invoice form) — only for people who create invoices
+// Every customer's name (for the invoice form)   only for people who create invoices
 router.get('/options', requirePermission('invoices.manage'), customerController.options);
 router.get('/sales', view, validate(salesQuerySchema, 'query'), customerController.sales);
 router.get('/follow-ups', view, customerController.followUps);

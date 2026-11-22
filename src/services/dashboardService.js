@@ -32,7 +32,7 @@ export async function getDashboard(auth, scope) {
     leaveScope ? leaveModel.countPending(auth.orgId, scopeCondition(leaveScope, auth.employee)) : 0,
   ]);
 
-  // Only flags ready for a decision (explained, or 24 hours passed) — never your own
+  // Only flags ready for a decision (explained, or 24 hours passed)   never your own
   const flaggedForMe = reviewScope ? (await listFlagged(auth)).filter((f) => f.stage === 'ready').length : 0;
 
   return {
@@ -50,7 +50,7 @@ export async function getDashboard(auth, scope) {
     byDepartment,
     recentClockIns,
     upcomingLeave,
-    // Phase 2 blocks — only included if the person may see them
+    // Phase 2 blocks   only included if the person may see them
     // Each block only appears if the plan includes it (and the person may see it)
     money: has(auth, 'finance') || has(auth, 'invoices') ? await moneyBlock(auth, today) : null,
     customers: has(auth, 'crm') ? await customerBlock(auth, today) : null,

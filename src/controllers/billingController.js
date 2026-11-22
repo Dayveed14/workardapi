@@ -1,7 +1,7 @@
 import asyncHandler from '../utils/asyncHandler.js';
 import * as billingService from '../services/billingService.js';
 
-// GET /api/billing/plans  (no login — used on the sign-up page)
+// GET /api/billing/plans  (no login   used on the sign-up page)
 export const plans = asyncHandler(async (req, res) => {
   res.json(billingService.listPlans());
 });

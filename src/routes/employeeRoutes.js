@@ -36,7 +36,7 @@ router.get('/:id/leave', employeeController.leave);
 router.post('/:id/invite', requirePermission('employees.create'), validate(inviteSchema), inviteController.sendInvite);
 router.patch('/:id/role', requirePermission('roles.manage'), validate(assignRoleSchema), employeeController.assignRole);
 
-// Pay (Phase 3) — salary, bank & pension details
+// Pay (Phase 3)   salary, bank & pension details
 router.get('/:id/pay', requireFeature('payroll'), requirePermission('payroll.view'), payrollController.getEmployeePay);
 router.put('/:id/pay', requireFeature('payroll'), requirePermission('payroll.manage'), validate(employeePaySchema), payrollController.saveEmployeePay);
 

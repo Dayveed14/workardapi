@@ -8,7 +8,7 @@ export async function all(db = pool) {
     try {
       out[r.setting_key] = JSON.parse(r.value);
     } catch {
-      /* ignore a broken value — the defaults in config/plans.js apply */
+      /* ignore a broken value   the defaults in config/plans.js apply */
     }
   }
   return out;

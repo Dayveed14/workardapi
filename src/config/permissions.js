@@ -11,7 +11,7 @@
 //
 // Keys marked scoped: false only use "all".
 // Things every employee can always do for THEMSELVES (clock in,
-// request leave, see own profile) do not need a permission —
+// request leave, see own profile) do not need a permission  
 // they live under /api/me.
 //
 // Adding a new module? Add its keys here and to DEFAULT_ROLES,
@@ -37,7 +37,7 @@ export const PERMISSIONS = [
   { key: 'leave.view', module: 'Leave', label: 'View leave requests', scoped: true },
   { key: 'leave.approve', module: 'Leave', label: 'Approve or reject leave', scoped: true },
 
-  // Phase 2 — scope is based on who the customer account is ASSIGNED to
+  // Phase 2   scope is based on who the customer account is ASSIGNED to
   { key: 'customers.view', module: 'Customers (CRM)', label: 'View customers & their activity', scoped: true },
   { key: 'customers.manage', module: 'Customers (CRM)', label: 'Add & edit customers, log activity, assign accounts', scoped: true },
 
@@ -48,12 +48,12 @@ export const PERMISSIONS = [
   { key: 'finance.view', module: 'Finance', label: 'View financial reports, income & expenses', scoped: false },
   { key: 'finance.manage', module: 'Finance', label: 'Record income & expenses, finance & invoice settings', scoped: false },
 
-  // Phase 3 — salaries are sensitive, so these are never "scoped": you see all payroll or none
+  // Phase 3   salaries are sensitive, so these are never "scoped": you see all payroll or none
   { key: 'payroll.view', module: 'Payroll', label: 'View salaries, payroll runs & payslips', scoped: false },
   { key: 'payroll.manage', module: 'Payroll', label: 'Set salaries, prepare payroll & payroll settings', scoped: false },
   { key: 'payroll.approve', module: 'Payroll', label: 'Approve & pay payroll (not one you prepared)', scoped: false },
 
-  // Tasks & reviews — scope is based on the person the task/review is FOR.
+  // Tasks & reviews   scope is based on the person the task/review is FOR.
   // Direct managers ("Reports to") can always assign tasks to and review their own reports.
   { key: 'tasks.view', module: 'Tasks', label: 'See other people\'s tasks', scoped: true },
   { key: 'tasks.assign', module: 'Tasks', label: 'Assign & edit tasks for other people', scoped: true },
@@ -61,10 +61,10 @@ export const PERMISSIONS = [
   { key: 'reviews.manage', module: 'Reviews', label: 'Start & write performance reviews', scoped: true },
   { key: 'reviews.setup', module: 'Reviews', label: 'Set review criteria & how often reviews happen', scoped: false },
 
-  // Onboarding — checklists for new joiners (every plan)
+  // Onboarding   checklists for new joiners (every plan)
   { key: 'onboarding.manage', module: 'Onboarding', label: 'Set up onboarding checklists & onboard new joiners', scoped: false },
 
-  // Working together — scope decides WHICH GROUP you can post / share / schedule for:
+  // Working together   scope decides WHICH GROUP you can post / share / schedule for:
   //   all = the whole company (or any group), branch = your branch,
   //   department = your department (and its teams), team = the teams you supervise
   { key: 'announcements.post', module: 'Announcements', label: 'Post announcements & see who has read them', scoped: true },
@@ -72,7 +72,7 @@ export const PERMISSIONS = [
   { key: 'projects.manage', module: 'Projects', label: 'Create projects and add tasks to them', scoped: true },
   { key: 'meetings.schedule', module: 'Meetings', label: 'Schedule meetings for a whole group (team, department…)', scoped: true },
 
-  // Staff requests — line managers ("Reports to") always approve their own reports' advances & loans
+  // Staff requests   line managers ("Reports to") always approve their own reports' advances & loans
   { key: 'requests.approve', module: 'Staff requests', label: 'Approve salary advances & loans (when there is no line manager)', scoped: true },
   { key: 'feedback.manage', module: 'Staff requests', label: 'Read & reply to staff feedback, complaints and suggestions', scoped: false },
 
@@ -95,7 +95,7 @@ export const DEFAULT_ROLES = [
   },
   {
     name: 'HR Manager',
-    description: 'Manages people: employees, documents, attendance, leave — and prepares payroll.',
+    description: 'Manages people: employees, documents, attendance, leave   and prepares payroll.',
     permissions: {
       'dashboard.view': 'all',
       'employees.view': 'all',
@@ -125,7 +125,7 @@ export const DEFAULT_ROLES = [
   },
   {
     name: 'Finance Officer',
-    description: 'Handles money: invoices, payments, expenses, reports — and approves & pays payroll.',
+    description: 'Handles money: invoices, payments, expenses, reports   and approves & pays payroll.',
     permissions: {
       'dashboard.view': 'all',
       'employees.view': 'all',
@@ -215,7 +215,7 @@ export const DEFAULT_REVIEW_CRITERIA = [
   { name: 'Teamwork & attitude', description: 'Helps others, communicates, takes ownership', weight: 20 },
 ];
 
-// Two starter onboarding checklists. owner: who does it — the new joiner, or HR / the owner.
+// Two starter onboarding checklists. owner: who does it   the new joiner, or HR / the owner.
 // day: days after the start date it's due (0 = first day). Editable in Onboarding → Checklists.
 const EVERYONE_JOINER = [
   { title: 'Accept your Workard invite and set your password', owner: 'new_joiner', day: 0 },

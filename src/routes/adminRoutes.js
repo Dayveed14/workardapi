@@ -8,7 +8,7 @@ import * as s from '../validators/adminSchemas.js';
 import { blogPostSchema, blogPostUpdateSchema } from '../validators/blogSchemas.js';
 
 // ============================================================
-// /api/admin — Workard super admins only (separate log-in, cookie wk_admin)
+// /api/admin   Workard super admins only (separate log-in, cookie wk_admin)
 // ============================================================
 const router = Router();
 

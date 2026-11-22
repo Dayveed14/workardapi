@@ -5,7 +5,7 @@ import { notify } from './notificationService.js';
 import AppError from '../utils/AppError.js';
 
 // ============================================================
-// STAFF FEEDBACK — about my job, complaints, suggestions.
+// STAFF FEEDBACK   about my job, complaints, suggestions.
 // Read & answered by people with feedback.manage (HR / the owner).
 //
 // ANONYMOUS really means anonymous:
@@ -46,7 +46,7 @@ export async function send(auth, { category, subject, body, isAnonymous }) {
     actorUserId: isAnonymous ? null : auth.userId,
   });
   const feedback = await feedbackModel.findById(auth.orgId, id);
-  // The private link is shown once — the sender should keep it
+  // The private link is shown once   the sender should keep it
   return { ...strip(feedback), privateLink: token ? `/feedback/${token}` : null };
 }
 

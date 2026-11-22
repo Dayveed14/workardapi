@@ -14,14 +14,14 @@ import { env } from '../config/env.js';
 import AppError from '../utils/AppError.js';
 
 // ============================================================
-// MEETINGS — scheduled here, held on LiveKit (video in the browser).
+// MEETINGS   scheduled here, held on LiveKit (video in the browser).
 //   For: chosen people, or a whole team / department / branch / company
 //        (a group needs meetings.schedule for it; anyone can invite chosen people)
 //   Repeats: daily / weekdays / chosen weekdays with their own times / monthly, every N,
-//            until a date, with single dates skipped — one row, many "occurrences" (utils/repeat.js)
+//            until a date, with single dates skipped   one row, many "occurrences" (utils/repeat.js)
 //   Join: Workard gives the person a short-lived LiveKit token for that day's room.
 //         Nobody can join a room without one, and only invited people get one.
-//   Stand-up: the room shows everyone's tasks — done since the last working day,
+//   Stand-up: the room shows everyone's tasks   done since the last working day,
 //         in progress, coming up, overdue (from the meeting's project only, if it has one)
 // Times are wall-clock times in APP_TIMEZONE (Africa/Lagos by default).
 // ============================================================
@@ -93,7 +93,7 @@ export async function listRange(auth, { from, to }) {
 
 export const schedulingGroups = (auth) => groupsFor(auth, 'meetings.schedule');
 
-// Everyone you could invite (active colleagues — name, job title and photo only)
+// Everyone you could invite (active colleagues   name, job title and photo only)
 export async function inviteList(auth) {
   const { rows } = await employeeModel.list(auth.orgId, { sql: '1=1', params: [] }, { status: 'active', limit: 1000, offset: 0 });
   return rows.map((e) => ({ id: e.id, first_name: e.first_name, last_name: e.last_name, job_title: e.job_title, photo_url: e.photo_url }));
@@ -203,11 +203,11 @@ export async function cancelMeeting(auth, id) {
   await auditModel.log({ orgId: auth.orgId, userId: auth.userId, action: 'meeting.cancelled', details: meeting.title });
 }
 
-// Cancel just one date of a repeating meeting (e.g. a public holiday) — or bring it back
+// Cancel just one date of a repeating meeting (e.g. a public holiday)   or bring it back
 export async function skipDate(auth, id, date, skip = true) {
   const meeting = await getVisibleOrFail(auth, id);
   if (!canEdit(auth, meeting)) throw new AppError(403, 'Only the person who scheduled it can change it');
-  if (meeting.repeat_rule === 'none') throw new AppError(409, 'This meeting doesn’t repeat — cancel the whole meeting instead');
+  if (meeting.repeat_rule === 'none') throw new AppError(409, 'This meeting doesn’t repeat   cancel the whole meeting instead');
   if (skip) {
     if (!occurrences(meeting, date, date).length) throw new AppError(409, 'This meeting doesn’t happen on that day');
     if (date < toDateString()) throw new AppError(409, 'That date has passed');
@@ -216,7 +216,7 @@ export async function skipDate(auth, id, date, skip = true) {
     await notify(auth.orgId, people.map((p) => p.user_id).filter(Boolean), {
       type: 'meeting.cancelled',
       title: `${meeting.title} on ${date} is off`,
-      body: 'Just this date — the other dates go ahead as planned.',
+      body: 'Just this date   the other dates go ahead as planned.',
       link: `/meetings/${meeting.id}`,
       actorUserId: auth.userId,
     });

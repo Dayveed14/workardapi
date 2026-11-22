@@ -8,7 +8,7 @@ export async function listForYear(orgId, year, db = pool) {
   return rows;
 }
 
-// Just the dates in a range, e.g. ['2026-10-01'] — used when counting working days
+// Just the dates in a range, e.g. ['2026-10-01']   used when counting working days
 export async function datesInRange(orgId, from, to, db = pool) {
   const [rows] = await db.query(
     'SELECT holiday_date FROM holidays WHERE organization_id = ? AND holiday_date BETWEEN ? AND ?',

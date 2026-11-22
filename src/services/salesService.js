@@ -9,7 +9,7 @@ import { toDateString, lastMonths } from '../utils/dates.js';
 //   funnel    → of everyone who came in as a lead in the period: how many became
 //               prospects, how many became customers, how many were lost
 //   months    → new leads, won and lost per month
-//   winRate   → won ÷ (won + lost) — deals still open don't count either way
+//   winRate   → won ÷ (won + lost)   deals still open don't count either way
 //   sources   → which lead sources turn into customers
 // Only the customers in the viewer's customers.view scope are counted.
 // ============================================================

@@ -51,7 +51,7 @@ export async function buildSession(userId, orgId) {
   return {
     user: { id: user.id, fullName: user.full_name, email: user.email, phone: user.phone },
     organization: { id: organization.id, name: organization.name },
-    subscription: context.subscription, // plan, status, features, limits — see utils/subscription.js
+    subscription: context.subscription, // plan, status, features, limits   see utils/subscription.js
     organizations,
     role: context.role,
     permissions: context.permissions,
@@ -86,7 +86,7 @@ export async function register({ fullName, organizationName, email, phone, passw
   const existing = await userModel.findByEmail(email);
   if (existing) {
     throw new AppError(409, 'An account with this email already exists', {
-      email: existing.email_verified ? 'This email is already registered' : 'This email is registered but not verified — log in to verify it',
+      email: existing.email_verified ? 'This email is already registered' : 'This email is registered but not verified   log in to verify it',
     });
   }
 

@@ -64,7 +64,7 @@ export async function myLimits(auth) {
 export async function createRequest(auth, { type, amountKobo, reason }) {
   const me = requireEmployee(auth);
   const limits = await myLimits(auth);
-  if (!limits.basicMonthlyKobo) throw new AppError(422, 'Your salary isn’t set up in payroll yet — ask HR first');
+  if (!limits.basicMonthlyKobo) throw new AppError(422, 'Your salary isn’t set up in payroll yet   ask HR first');
   if (!limits[type].enabled) throw new AppError(403, `Your company doesn’t offer ${TYPE_NAMES[type]}s`);
   if (type === 'advance' && limits.advance.open) throw new AppError(409, 'You already have a salary advance open');
   const max = limits[type].maxKobo;
@@ -106,7 +106,7 @@ async function approverUserIds(orgId, request) {
   return (await reviewersFor(orgId, request.employee_id, 'requests.approve')).map((r) => r.userId);
 }
 
-// The line manager, or someone whose requests.approve scope covers them — never yourself
+// The line manager, or someone whose requests.approve scope covers them   never yourself
 async function canDecide(auth, request) {
   if (auth.employee?.id === request.employee_id) return false;
   if (auth.employee && request.manager_id === auth.employee.id) return true;

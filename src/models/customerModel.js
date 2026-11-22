@@ -16,7 +16,7 @@ const EDITABLE = {
 };
 
 // Customer + who it's assigned to + money owed / paid.
-// "e" is the ASSIGNED employee — the permission scope is applied to it.
+// "e" is the ASSIGNED employee   the permission scope is applied to it.
 const SELECT_CUSTOMER = `
   SELECT c.*,
          CONCAT(e.first_name, ' ', e.last_name) AS assigned_name,
@@ -165,7 +165,7 @@ export async function countArchived(orgId, scope, db = pool) {
   return Number(rows[0].total);
 }
 
-// Invoices ever raised for this customer (any status) — a customer with invoices can't be deleted
+// Invoices ever raised for this customer (any status)   a customer with invoices can't be deleted
 export async function countInvoices(orgId, id, db = pool) {
   const [rows] = await db.query('SELECT COUNT(*) AS total FROM invoices WHERE organization_id = ? AND customer_id = ?', [orgId, id]);
   return Number(rows[0].total);

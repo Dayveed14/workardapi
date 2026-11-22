@@ -7,7 +7,7 @@
 // 1. Only an APPROVED run can be paid. Bank details were frozen at approval.
 // 2. Every payslip gets its own transfer REFERENCE, saved before anything is
 //    sent. A retry re-uses the same reference, and Paystack treats a repeated
-//    reference as the same transfer — so a retry can never pay someone twice.
+//    reference as the same transfer   so a retry can never pay someone twice.
 // 3. The run is locked while payslips are marked "processing", so a double
 //    click (or two people) can't send the same payslips twice.
 // 4. Paystack's answer comes later by WEBHOOK (transfer.success / failed /
@@ -61,11 +61,11 @@ export async function payWithPaystack(auth, runId) {
 
     const missing = items.filter((i) => !i.account_number || !i.bank_code).map((i) => `${i.first_name} ${i.last_name}`);
     if (missing.length) {
-      throw new AppError(422, `Bank details (with bank chosen from the list) are missing for: ${missing.join(', ')}. Add them on the Pay tab, then cancel and redo this payroll — or pay these people by bank upload.`);
+      throw new AppError(422, `Bank details (with bank chosen from the list) are missing for: ${missing.join(', ')}. Add them on the Pay tab, then cancel and redo this payroll   or pay these people by bank upload.`);
     }
 
     for (const item of items) {
-      // Keep an existing reference on retry — that's what stops a double payment
+      // Keep an existing reference on retry   that's what stops a double payment
       const reference = item.transfer_reference || `wkpay_${crypto.randomBytes(12).toString('hex')}`;
       await payrollRunModel.setItemPayment(item.id, { payment_status: 'processing', transfer_reference: reference, failure_reason: null }, db);
       item.transfer_reference = reference;
@@ -74,7 +74,7 @@ export async function payWithPaystack(auth, runId) {
     return { run, items };
   });
 
-  // Step 2 (outside the lock — network calls): make sure each person is a Paystack recipient
+  // Step 2 (outside the lock   network calls): make sure each person is a Paystack recipient
   const ready = [];
   for (const item of toPay.items) {
     try {
@@ -116,7 +116,7 @@ export async function payWithPaystack(auth, runId) {
         await payrollRunModel.setItemPayment(match.item.id, fields);
       }
     } catch (err) {
-      // The whole batch was refused — mark it failed (references kept for a safe retry)
+      // The whole batch was refused   mark it failed (references kept for a safe retry)
       for (const { item } of batch) {
         await payrollRunModel.setItemPayment(item.id, { payment_status: 'failed', failure_reason: err.message.slice(0, 255) });
       }
@@ -150,7 +150,7 @@ async function completeIfAllPaid(orgId, runId, userId = null) {
 }
 
 // ---------- Webhook from Paystack ----------
-// POST /api/webhooks/paystack/:orgId  (raw body — needed to check the signature)
+// POST /api/webhooks/paystack/:orgId  (raw body   needed to check the signature)
 export async function handleWebhook(orgId, rawBody, signature) {
   const key = await getSecretKey(orgId);
   if (!key || !paystackService.isValidSignature(rawBody, signature, key)) {
@@ -168,7 +168,7 @@ export async function handleWebhook(orgId, rawBody, signature) {
       await payrollRunModel.setItemPayment(item.id, { payment_status: 'paid', paid_at: new Date(), failure_reason: null });
     }
   } else {
-    // failed, or reversed (money came back) — can be retried with the same reference
+    // failed, or reversed (money came back)   can be retried with the same reference
     await payrollRunModel.setItemPayment(item.id, {
       payment_status: 'failed',
       failure_reason: event.event === 'transfer.reversed' ? 'Reversed by the bank' : event.data?.reason || 'Transfer failed',

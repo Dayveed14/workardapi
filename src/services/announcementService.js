@@ -10,7 +10,7 @@ import { env } from '../config/env.js';
 import AppError from '../utils/AppError.js';
 
 // ============================================================
-// ANNOUNCEMENTS — managers post to a group (everyone, a branch, a department or a team),
+// ANNOUNCEMENTS   managers post to a group (everyone, a branch, a department or a team),
 // staff comment underneath. Everyone in the group gets a bell notification
 // (and an email if the poster ticks "Also email everyone").
 //
@@ -169,7 +169,7 @@ export async function acknowledge(auth, id) {
   return { acknowledged: true };
 }
 
-// Who in the group has seen / acknowledged it — for the author and the group's managers
+// Who in the group has seen / acknowledged it   for the author and the group's managers
 export async function readers(auth, id) {
   const post = await getVisibleOrFail(auth, id);
   if (!(await canManage(auth, post))) throw new AppError(403, 'Only the author or a manager of this group can see this');

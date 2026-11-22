@@ -6,7 +6,7 @@ import { requestRebuild } from './deployHookService.js';
 import AppError from '../utils/AppError.js';
 
 // ============================================================
-// BLOG — written by Workard super admins, shown on the website (/blog).
+// BLOG   written by Workard super admins, shown on the website (/blog).
 //   draft      only admins see it
 //   published  live from published_at (a future date = scheduled)
 // Publishing, changing or removing a live post asks Vercel to rebuild the website

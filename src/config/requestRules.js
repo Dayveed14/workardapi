@@ -1,5 +1,5 @@
 // ============================================================
-// STAFF LOAN & SALARY ADVANCE RULES — the DEFAULTS.
+// STAFF LOAN & SALARY ADVANCE RULES   the DEFAULTS.
 // Each company can change its own in Settings → Loans & advances
 // (table staff_request_settings; no row = these defaults).
 // "Basic" means basic pay only (no housing, transport, allowances or bonuses).

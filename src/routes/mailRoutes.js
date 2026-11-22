@@ -16,7 +16,7 @@ import {
 } from '../validators/mailSchemas.js';
 import AppError from '../utils/AppError.js';
 
-// /api/mail — email from your own Gmail / Outlook (Business plan and up).
+// /api/mail   email from your own Gmail / Outlook (Business plan and up).
 // No permissions: everyone connects their OWN mailbox; who can see a sent email is decided
 // in sentEmailModel (sender + Workard users it went to).
 const router = Router();

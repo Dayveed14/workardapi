@@ -10,7 +10,7 @@ import { withTransaction } from '../config/db.js';
 import AppError from '../utils/AppError.js';
 
 // ============================================================
-// SUPER ADMIN LOG-IN — separate from company log-ins.
+// SUPER ADMIN LOG-IN   separate from company log-ins.
 //   password → 6-digit code by email (purpose "admin") → an 8-hour admin session
 //   in its own cookie (wk_admin, only sent to /api/admin). A super admin who also
 //   works in a company keeps both sessions side by side.
@@ -103,7 +103,7 @@ export async function addAdmin(by, { fullName, email }) {
   const userId = await withTransaction(async (db) => {
     let id = existing?.id;
     if (!id) {
-      // An unguessable password nobody knows — replaced when they use the link
+      // An unguessable password nobody knows   replaced when they use the link
       const passwordHash = await bcrypt.hash(tokenService.randomToken(), SALT_ROUNDS);
       id = await userModel.create({ fullName, email, phone: null, passwordHash }, db);
     }
@@ -145,7 +145,7 @@ export async function completeSetup(token, password) {
 }
 
 export async function removeAdmin(by, userId) {
-  if (Number(userId) === by.userId) throw new AppError(409, 'You can’t remove yourself — ask another super admin');
+  if (Number(userId) === by.userId) throw new AppError(409, 'You can’t remove yourself   ask another super admin');
   if (!(await adminModel.isAdmin(userId))) throw new AppError(404, 'Not a super admin');
   if ((await adminModel.count()) <= 1) throw new AppError(409, 'Workard needs at least one super admin');
   await adminModel.remove(userId);

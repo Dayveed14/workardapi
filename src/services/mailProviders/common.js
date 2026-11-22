@@ -68,7 +68,7 @@ export async function call(url, { method = 'GET', token, json, form, headers = {
 }
 
 // The payload of an id_token (we receive it straight from the provider over HTTPS, so no
-// signature check is needed — we only read the email and name from it)
+// signature check is needed   we only read the email and name from it)
 export function readIdToken(idToken) {
   try {
     return JSON.parse(Buffer.from(String(idToken).split('.')[1], 'base64url').toString('utf8'));

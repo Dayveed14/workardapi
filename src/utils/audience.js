@@ -1,5 +1,5 @@
 // ============================================================
-// AUDIENCES — who an announcement, a team material or a meeting is for.
+// AUDIENCES   who an announcement, a team material or a meeting is for.
 //   { type: 'company' }                      everyone
 //   { type: 'branch',     id: 3 }            everyone in branch 3
 //   { type: 'department', id: 5 }            everyone in department 5

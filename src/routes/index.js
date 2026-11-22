@@ -37,7 +37,7 @@ const router = Router();
 
 router.get('/health', (req, res) => res.json({ status: 'ok' }));
 
-router.use('/admin', adminRoutes); //          Workard super admins (own log-in) — see adminRoutes.js
+router.use('/admin', adminRoutes); //          Workard super admins (own log-in)   see adminRoutes.js
 router.use('/site', siteRoutes); //            the website: prices, blog, demo requests (no login)
 router.use('/support-access', supportRoutes); // owner lets Workard support look around (read-only)
 router.use('/auth', authRoutes); //            sign up, log in, 2FA codes, password reset
@@ -59,7 +59,7 @@ router.use('/public', publicRoutes); //         customer-facing invoice link (no
 
 // Phase 3
 router.use('/payroll', payrollRoutes); //       salaries, payroll runs, payslips, Paystack
-// (the Paystack webhook is in app.js — it needs the raw request body)
+// (the Paystack webhook is in app.js   it needs the raw request body)
 
 // Phase 3B
 router.use('/tasks', taskRoutes); //           tasks, checklists, comments, files, repeating tasks

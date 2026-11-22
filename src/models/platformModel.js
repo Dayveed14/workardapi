@@ -2,7 +2,7 @@ import { pool } from '../config/db.js';
 
 // ============================================================
 // What the Workard super admin sees across ALL companies.
-// Counts and account details only — never a company's own records
+// Counts and account details only   never a company's own records
 // (salaries, payslips, invoices, customers, feedback …).
 // ============================================================
 
