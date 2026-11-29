@@ -71,6 +71,8 @@ export async function sumForInvoice(invoiceId, db = pool) {
   return Number(rows[0].total);
 }
 
+// Returns true if a payment was actually removed
 export async function remove(id, db = pool) {
-  await db.query('DELETE FROM invoice_payments WHERE id = ?', [id]);
+  const [result] = await db.query('DELETE FROM invoice_payments WHERE id = ?', [id]);
+  return result.affectedRows > 0;
 }

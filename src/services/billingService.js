@@ -53,7 +53,7 @@ export function quote(sub, planId, interval, today = toDateString()) {
   const price = plan.prices[interval];
   const desc = describeSubscription(sub, today);
   if (desc.isLegacy) return { allowed: false, reason: 'Your organisation already has full access.' };
-  if (desc.status === 'free') return { allowed: false, reason: 'Workard is free during early access   nothing to pay yet.' };
+  if (desc.status === 'free') return { allowed: false, reason: 'Workard is free during early access: nothing to pay yet.' };
 
   if (['trial', 'trial_ended', 'expired', 'grace'].includes(desc.status)) {
     return { allowed: true, kind: desc.status.startsWith('trial') ? 'new' : 'renewal', amountKobo: price };
@@ -146,7 +146,7 @@ export async function checkout(auth, { plan: planId, interval }) {
 
   const q = quote(sub, planId, interval);
   if (!q.allowed) throw new AppError(409, q.reason);
-  if (q.kind === 'scheduled') throw new AppError(409, 'Nothing to pay now   this change starts with your next period.');
+  if (q.kind === 'scheduled') throw new AppError(409, 'Nothing to pay now: this change starts with your next period.');
 
   const reference = `wkbill_${crypto.randomBytes(12).toString('hex')}`;
   const paymentId = await subscriptionModel.createPayment({
@@ -216,7 +216,7 @@ export async function verifyPayment(reference, orgId = null) {
         orgId: locked.organization_id,
         userId: locked.created_by,
         action: `plan.${locked.kind}`,
-        details: `${PLANS[locked.plan].name} (${interval})   ${formatNaira(locked.amount_kobo)} (until ${end})`,
+        details: `${PLANS[locked.plan].name} (${interval}) · ${formatNaira(locked.amount_kobo)} (until ${end})`,
       },
       db
     );
@@ -234,7 +234,7 @@ export async function verifyPayment(reference, orgId = null) {
     } catch (err) {
       // The payment counted. Renewal setup can be fixed from the Billing page (auto-renew on).
       console.error('Billing: could not set up automatic renewal:', err.message);
-      await subscriptionModel.setRenewalProblem(applied.orgId, 'Automatic renewal could not be set up   turn it on again from this page.');
+      await subscriptionModel.setRenewalProblem(applied.orgId, 'Automatic renewal could not be set up. Turn it on again from this page.');
     }
   }
   return { status: 'paid', plan: payment.plan, applied: Boolean(applied) };
@@ -280,7 +280,7 @@ export async function scheduleChange(auth, { plan: planId, interval }) {
   const sub = await subscriptionModel.find(auth.orgId);
   const q = sub ? quote(sub, planId, interval) : { allowed: false, reason: 'Your organisation already has full access.' };
   if (!q.allowed) throw new AppError(409, q.reason);
-  if (q.kind !== 'scheduled') throw new AppError(409, 'This change needs a payment   use Pay instead.');
+  if (q.kind !== 'scheduled') throw new AppError(409, 'This change needs a payment. Use Pay instead.');
 
   await moveSubscription(auth.orgId, planId, interval, q.startsOn);
   await subscriptionModel.setNext(auth.orgId, planId, interval);
@@ -360,7 +360,7 @@ async function applyRenewal(data) {
     await subscriptionModel.activate(sub.organization_id, { plan: planInfo.plan, interval: planInfo.interval, periodStart: start, periodEnd: end }, db);
     await subscriptionModel.setNext(sub.organization_id, null, null, db);
     await auditModel.log(
-      { orgId: sub.organization_id, userId: null, action: 'plan.auto_renewal', details: `${PLANS[planInfo.plan].name} (${planInfo.interval})   ${formatNaira(tx.amountKobo)} (until ${end})` },
+      { orgId: sub.organization_id, userId: null, action: 'plan.auto_renewal', details: `${PLANS[planInfo.plan].name} (${planInfo.interval}) · ${formatNaira(tx.amountKobo)} (until ${end})` },
       db
     );
     return end;

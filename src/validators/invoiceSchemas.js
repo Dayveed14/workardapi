@@ -97,6 +97,6 @@ export const acceptInvoiceSchema = z.object({
   signature: z
     .string()
     .startsWith('data:image/png;base64,', 'Sign in the box')
-    .max(150_000, 'That signature is too large   clear it and sign again'),
+    .max(150_000, 'That signature is too large. Clear it and sign again'),
   note: optionalText(1000),
 });

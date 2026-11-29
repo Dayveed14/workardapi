@@ -1516,3 +1516,46 @@ CREATE TABLE IF NOT EXISTS email_templates (
   KEY idx_tpl_org (organization_id),
   CONSTRAINT fk_tpl_org FOREIGN KEY (organization_id) REFERENCES organizations(id) ON DELETE CASCADE
 ) ENGINE=InnoDB;
+
+-- ============================================================
+-- WORK SCHEDULES (attendance)
+-- The company default, each person's own approved schedule, and the requests
+-- to change it (approved by their supervisor / HR / an owner).
+-- Days are ISO weekdays in JSON: {"days":[1,2,3,4,5],"start":"08:00","end":"17:00","graceMinutes":15}
+-- ============================================================
+
+CREATE TABLE IF NOT EXISTS organization_attendance_schedules (
+  organization_id BIGINT UNSIGNED NOT NULL PRIMARY KEY,
+  schedule JSON NOT NULL,
+  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  CONSTRAINT fk_org_attendance_schedule FOREIGN KEY (organization_id) REFERENCES organizations(id) ON DELETE CASCADE
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS employee_attendance_schedules (
+  organization_id BIGINT UNSIGNED NOT NULL,
+  employee_id BIGINT UNSIGNED NOT NULL,
+  schedule JSON NOT NULL,
+  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (employee_id),
+  KEY idx_employee_attendance_schedule_org (organization_id),
+  CONSTRAINT fk_employee_attendance_schedule_org FOREIGN KEY (organization_id) REFERENCES organizations(id) ON DELETE CASCADE,
+  CONSTRAINT fk_employee_attendance_schedule_employee FOREIGN KEY (employee_id) REFERENCES employees(id) ON DELETE CASCADE
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS attendance_schedule_requests (
+  id              BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  organization_id BIGINT UNSIGNED NOT NULL,
+  employee_id     BIGINT UNSIGNED NOT NULL,
+  schedule        JSON NULL,                 -- NULL = go back to the company schedule
+  note            VARCHAR(255) NULL,         -- the employee's reason
+  status          ENUM('pending','approved','rejected','cancelled') NOT NULL DEFAULT 'pending',
+  reviewed_by     BIGINT UNSIGNED NULL,
+  review_note     VARCHAR(255) NULL,
+  reviewed_at     DATETIME NULL,
+  created_at      DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  KEY idx_asr_org_status (organization_id, status),
+  KEY idx_asr_employee (employee_id, status),
+  CONSTRAINT fk_asr_org FOREIGN KEY (organization_id) REFERENCES organizations(id) ON DELETE CASCADE,
+  CONSTRAINT fk_asr_employee FOREIGN KEY (employee_id) REFERENCES employees(id) ON DELETE CASCADE,
+  CONSTRAINT fk_asr_reviewer FOREIGN KEY (reviewed_by) REFERENCES users(id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

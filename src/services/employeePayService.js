@@ -3,6 +3,7 @@ import * as employeePayModel from '../models/employeePayModel.js';
 import * as payrollSettingsModel from '../models/payrollSettingsModel.js';
 import * as auditModel from '../models/auditModel.js';
 import { getEmployeeOrFail } from './accessService.js';
+import { assertCanActOnEmployee } from './authorityService.js';
 import { calculatePay } from '../utils/payrollCalc.js';
 import { settingsForCalc } from './payrollService.js';
 
@@ -38,6 +39,7 @@ export async function getPay(auth, employeeId) {
 
 export async function savePay(auth, employeeId, data) {
   const employee = await getEmployeeOrFail(auth, 'payroll.manage', employeeId);
+  await assertCanActOnEmployee(auth, employee.id, 'set the pay of'); // owners report to nobody
   await withTransaction(async (db) => {
     await employeePayModel.save(auth.orgId, employee.id, data, db);
     await employeePayModel.replaceItems(auth.orgId, employee.id, data.items, db);

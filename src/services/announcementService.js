@@ -5,8 +5,9 @@ import { checkAudience, groupsFor } from './audienceService.js';
 import { notify, emailEach } from './notificationService.js';
 import { storeFile, deleteFile } from './uploadService.js';
 import { announcementEmail } from './emailService.js';
-import { memberOfCondition, canTarget } from '../utils/audience.js';
+import { memberOfCondition } from '../utils/audience.js';
 import { env } from '../config/env.js';
+import { canChangeWorkOf } from './authorityService.js';
 import AppError from '../utils/AppError.js';
 
 // ============================================================
@@ -29,12 +30,10 @@ function visibleCondition(auth) {
   return { sql: `(${member.sql} OR a.author_user_id = ?)`, params: [...member.params, auth.userId] };
 }
 
-// Author, or someone allowed to post to the post's group, may pin / edit / delete it and see who read it
+// Who may pin / edit / delete a post and see who read it: its author, people above the author
+// in the reporting line, and owners. An owner's post: owners only. (services/authorityService.js)
 async function canManage(auth, post) {
-  if (post.author_user_id === auth.userId) return true;
-  const audience = audienceOf(post);
-  const team = audience.type === 'team' ? await audienceModel.findTeam(auth.orgId, audience.id) : null;
-  return canTarget(auth.permissions['announcements.post'], auth.employee, audience, team);
+  return canChangeWorkOf(auth, post.author_user_id);
 }
 
 async function getVisibleOrFail(auth, id) {
@@ -124,14 +123,14 @@ export async function createPost(auth, data, file) {
 
 export async function updatePost(auth, id, data) {
   const post = await getVisibleOrFail(auth, id);
-  if (!(await canManage(auth, post))) throw new AppError(403, 'Only the author or a manager of this group can change it');
+  if (!(await canManage(auth, post))) throw new AppError(403, 'Only the author, their managers or an owner can change this post');
   await announcementModel.update(auth.orgId, id, data);
   return announcementModel.findById(auth.orgId, id);
 }
 
 export async function deletePost(auth, id) {
   const post = await getVisibleOrFail(auth, id);
-  if (!(await canManage(auth, post))) throw new AppError(403, 'Only the author or a manager of this group can delete it');
+  if (!(await canManage(auth, post))) throw new AppError(403, 'Only the author, their managers or an owner can delete this post');
   await announcementModel.remove(auth.orgId, id);
   await deleteFile(post.attachment_public_id, 'raw');
   await auditModel.log({ orgId: auth.orgId, userId: auth.userId, action: 'announcement.deleted', details: post.title });
@@ -159,7 +158,8 @@ export async function deleteComment(auth, commentId) {
   const comment = await announcementModel.findComment(commentId);
   if (!comment) throw new AppError(404, 'Comment not found');
   const post = await getVisibleOrFail(auth, comment.announcement_id);
-  if (comment.user_id !== auth.userId && !(await canManage(auth, post))) throw new AppError(403, 'You can only delete your own comments');
+  // Your own comment, or one by someone below you in the reporting line (owners: anyone's)
+  if (!(await canChangeWorkOf(auth, comment.user_id))) throw new AppError(403, 'You can only delete your own comments');
   await announcementModel.deleteComment(commentId);
 }
 
@@ -172,7 +172,7 @@ export async function acknowledge(auth, id) {
 // Who in the group has seen / acknowledged it   for the author and the group's managers
 export async function readers(auth, id) {
   const post = await getVisibleOrFail(auth, id);
-  if (!(await canManage(auth, post))) throw new AppError(403, 'Only the author or a manager of this group can see this');
+  if (!(await canManage(auth, post))) throw new AppError(403, 'Only the author, their managers or an owner can see this');
   const [members, reads] = await Promise.all([audienceModel.members(auth.orgId, audienceOf(post)), announcementModel.readsFor([post.id])]);
   return members
     .filter((m) => m.user_id !== post.author_user_id)

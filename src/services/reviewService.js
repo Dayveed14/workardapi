@@ -11,6 +11,7 @@ import { notifyEmployees } from './notificationService.js';
 import { managedCondition } from '../utils/scope.js';
 import { toDateString, countWorkingDays, periodRange, periodFor } from '../utils/dates.js';
 import { env } from '../config/env.js';
+import { isOwnerEmployee } from './authorityService.js';
 import AppError from '../utils/AppError.js';
 
 // ============================================================
@@ -44,6 +45,8 @@ function visibleCondition(auth) {
 
 async function canManageEmployee(auth, employeeId) {
   if (Number(employeeId) === me(auth)) return false;
+  // Owners report to nobody: only another owner can review an owner
+  if (!auth.role?.isOwner && (await isOwnerEmployee(auth.orgId, employeeId))) return false;
   const condition = managedCondition(auth.permissions['reviews.manage'], auth.employee);
   return Boolean(await employeeModel.findInScope(auth.orgId, employeeId, condition));
 }
@@ -95,8 +98,8 @@ export async function buildFacts(employeeId, periodStart, periodEnd) {
 const reviewLink = (id) => `${env.clientUrls[0]}/reviews/${id}`;
 
 const REVIEW_BELL = {
-  self_review: 'Your performance review has started   rate yourself',
-  acknowledgement: 'Your performance review is ready   read & confirm',
+  self_review: 'Your performance review has started. Rate yourself',
+  acknowledgement: 'Your performance review is ready. Read & confirm',
 };
 
 async function emailEmployee(orgId, review, stage) {
@@ -174,7 +177,7 @@ export async function startReviews(auth, { period, employeeIds }) {
   const settings = await getSettings(auth.orgId);
   const isQuarter = period.includes('Q');
   if (isQuarter !== (settings.frequency === 'quarterly')) {
-    throw new AppError(422, `Reviews are ${settings.frequency}   choose a ${isQuarter ? 'month' : 'quarter'}`, { period: 'Wrong kind of period' });
+    throw new AppError(422, `Reviews are ${settings.frequency}. Choose a ${isQuarter ? 'month' : 'quarter'}`, { period: 'Wrong kind of period' });
   }
   if (!settings.criteria.length) throw new AppError(409, 'Add review criteria in Settings → Reviews first');
 
@@ -293,6 +296,7 @@ export async function saveManagerReview(auth, id, data) {
   const review = await getVisibleReview(auth, id);
   if (!(await canManageEmployee(auth, review.employee_id))) throw new AppError(403, 'You do not review this person');
 
+  const facts = data.submit ? await buildFacts(review.employee_id, review.period_start, review.period_end) : null;
   await withTransaction(async (db) => {
     const locked = await reviewModel.lock(auth.orgId, id, db);
     if (locked.status !== 'manager_review') {
@@ -306,8 +310,8 @@ export async function saveManagerReview(auth, id, data) {
     if (data.submit) {
       const scores = await reviewModel.listScores(id, db);
       checkAllRated(scores, 'manager_rating');
-      // Freeze the facts as they were when the review was given
-      const facts = await buildFacts(review.employee_id, review.period_start, review.period_end);
+      // Freeze the facts as they were when the review was given (worked out before the
+      // transaction started, so it doesn't need a second database connection while holding a lock)
       Object.assign(fields, {
         status: 'acknowledgement',
         overall_score: weightedScore(scores, 'manager_rating'),
@@ -371,7 +375,7 @@ export async function deleteReview(auth, id, { reason } = {}) {
     action: 'review.deleted',
     entityType: 'employee',
     entityId: review.employee_id,
-    details: `${name}   ${review.period} (${review.status.replace('_', ' ')})${cleanReason ? `. Reason: ${cleanReason}` : ''}`,
+    details: `${name} · ${review.period} (${review.status.replace('_', ' ')})${cleanReason ? `. Reason: ${cleanReason}` : ''}`,
   });
   // A review they took part in disappearing shouldn't be a surprise
   if (work) {

@@ -68,7 +68,7 @@ export function inviteEmail({ organizationName, firstName, link }) {
     text: `Hi ${firstName}, ${organizationName} has invited you to Workard. Accept here: ${link} (expires in 7 days)`,
     html: layout(`
       <p>Hi ${esc(firstName)},</p>
-      <p><strong>${esc(organizationName)}</strong> has invited you to Workard   where you'll clock in, request leave and see your records.</p>
+      <p><strong>${esc(organizationName)}</strong> has invited you to Workard, where you'll clock in, request leave and see your records.</p>
       <p style="margin:28px 0">
         <a href="${link}" style="background:#2563eb;color:#ffffff;padding:12px 22px;border-radius:8px;text-decoration:none;font-weight:bold">Accept invitation</a>
       </p>
@@ -122,7 +122,7 @@ const button = (link, label) =>
 const PRIORITY_TEXT = { urgent: 'Urgent', high: 'High priority', normal: '', low: '' };
 
 export function taskAssignedEmail({ firstName, assignedBy, title, dueDate, priority, link }) {
-  const due = dueDate ? `   due ${dueDate}` : '';
+  const due = dueDate ? `: due ${dueDate}` : '';
   const tag = PRIORITY_TEXT[priority] ? ` (${PRIORITY_TEXT[priority]})` : '';
   return {
     subject: `New task: ${title}${tag}`,
@@ -177,7 +177,7 @@ export function onboardingEmail({ firstName, businessName, itemCount, hasLogin, 
     ? 'Log in to see your checklist and tick things off as you go.'
     : 'Accept your Workard invitation first (check your inbox), then you’ll see your checklist.';
   return {
-    subject: `Welcome to ${businessName}   your onboarding checklist`,
+    subject: `Welcome to ${businessName}: your onboarding checklist`,
     text: `Hi ${firstName}, welcome to ${businessName}! You have ${itemCount} onboarding steps to complete. ${next} ${link}`,
     html: layout(`
       <p>Hi ${esc(firstName)},</p>
@@ -190,7 +190,7 @@ export function onboardingEmail({ firstName, businessName, itemCount, hasLogin, 
 // ---------- Flagged clock-ins ----------
 export function flagForEmployeeEmail({ firstName, reason, deadline, link }) {
   return {
-    subject: 'Your clock-in was flagged   please explain within 24 hours',
+    subject: 'Your clock-in was flagged. Please explain within 24 hours',
     text: `Hi ${firstName}, your clock-in today was flagged: ${reason}. Accept or dispute it with a short reason before ${deadline}, then it goes to your manager. ${link}`,
     html: layout(`
       <p>Hi ${esc(firstName)},</p>
@@ -226,7 +226,7 @@ export function flagDecisionEmail({ firstName, workDate, decision, note }) {
     text: `Hi ${firstName}, your flagged clock-in on ${workDate} was ${decision}.${note ? ` Note: ${note}` : ''}`,
     html: layout(`
       <p>Hi ${esc(firstName)},</p>
-      <p>Your flagged clock-in on <strong>${esc(workDate)}</strong> was <strong>${approved ? 'accepted   it counts as present' : 'rejected   it counts as absent'}</strong>.</p>
+      <p>Your flagged clock-in on <strong>${esc(workDate)}</strong> was <strong>${approved ? 'accepted: it counts as present' : 'rejected: it counts as absent'}</strong>.</p>
       ${note ? `<p style="color:#64748b">Note from your manager: ${esc(note)}</p>` : ''}`),
   };
 }
@@ -245,7 +245,7 @@ export function invoiceAcceptedEmail({ firstName, businessName, invoiceNumber, c
 
 export function announcementEmail({ firstName, author, groupName, title, body, link }) {
   return {
-    subject: `${title}   from ${author}`,
+    subject: `${title}, from ${author}`,
     text: `Hi ${firstName}, ${author} posted to ${groupName}: ${title}\n\n${body}\n\nReply on Workard: ${link}`,
     html: layout(`
       <p>Hi ${esc(firstName)},</p>
@@ -270,14 +270,14 @@ export function resourceEmail({ firstName, sender, title, message, link }) {
 
 export function meetingInviteEmail({ firstName, organiser, title, when, link }) {
   return {
-    subject: `Invitation: ${title}   ${when}`,
+    subject: `Invitation: ${title} · ${when}`,
     text: `Hi ${firstName}, ${organiser} invited you to "${title}" on ${when}. Join from Workard: ${link}`,
     html: layout(`
       <p>Hi ${esc(firstName)},</p>
       <p><strong>${esc(organiser)}</strong> invited you to a meeting:</p>
       <h2 style="margin:16px 0 4px;font-size:18px">${esc(title)}</h2>
       <p style="margin:0 0 16px;color:#475569">${esc(when)}</p>
-      <p>Join from your browser in Workard   no app to install.</p>
+      <p>Join from your browser in Workard: no app to install.</p>
       ${button(link, 'Open the meeting')}`),
   };
 }
@@ -313,7 +313,7 @@ export function companyRestoredEmail({ firstName, organizationName, link }) {
     text: `Hi ${firstName}, ${organizationName}'s Workard account is active again: ${link}`,
     html: layout(`
       <p>Hi ${esc(firstName)},</p>
-      <p>Good news   <strong>${esc(organizationName)}</strong>’s Workard account is active again. Everyone can log in as before.</p>
+      <p>Good news: <strong>${esc(organizationName)}</strong>’s Workard account is active again. Everyone can log in as before.</p>
       <p><a href="${esc(link)}">Open Workard</a></p>`),
   };
 }
@@ -321,22 +321,22 @@ export function companyRestoredEmail({ firstName, organizationName, link }) {
 export function platformAnnouncementEmail({ firstName, title, body, link }) {
   return {
     subject: title,
-    text: `Hi ${firstName}, ${body}   ${link}`,
+    text: `Hi ${firstName}, ${body} · ${link}`,
     html: layout(`
       <p>Hi ${esc(firstName)},</p>
       <h2 style="font-size:18px;margin:0 0 12px">${esc(title)}</h2>
       <p style="white-space:pre-line">${esc(body)}</p>
-      <p style="color:#64748b">  The Workard team</p>`),
+      <p style="color:#64748b">The Workard team</p>`),
   };
 }
 
 export function demoRequestEmail({ name, email, phone, company, size, message, link }) {
   return {
     subject: `New demo request: ${company || name}`,
-    text: `${name} (${email}${phone ? `, ${phone}` : ''}) from ${company || ' '} (${size || ' '} staff) asked for a demo. ${message || ''} ${link}`,
+    text: `${name} (${email}${phone ? `, ${phone}` : ''}) from ${company || '-'} (${size || '-'} staff) asked for a demo. ${message || ''} ${link}`,
     html: layout(`
       <p><strong>${esc(name)}</strong> asked for a demo.</p>
-      <p>${esc(email)}${phone ? ` · ${esc(phone)}` : ''}<br/>${esc(company || ' ')} · ${esc(size || ' ')} staff</p>
+      <p>${esc(email)}${phone ? ` · ${esc(phone)}` : ''}<br/>${esc(company || '-')} · ${esc(size || '-')} staff</p>
       ${message ? `<p style="background:#f8fafc;border-radius:8px;padding:12px 16px;white-space:pre-line">${esc(message)}</p>` : ''}
       <p><a href="${esc(link)}">Open demo requests</a></p>`),
   };
@@ -350,14 +350,14 @@ export function passwordResetNudgeEmail({ firstName, link }) {
       <p>Hi ${esc(firstName)},</p>
       <p>Workard support sent you this link to reset your password. You’ll get a 6-digit code by email to confirm it’s you.</p>
       <p><a href="${esc(link)}" style="display:inline-block;background:#2563eb;color:#fff;padding:12px 20px;border-radius:8px;text-decoration:none;font-weight:bold">Reset my password</a></p>
-      <p style="color:#64748b">Didn’t ask for this? You can ignore it   nothing changes until you choose a new password.</p>`),
+      <p style="color:#64748b">Didn’t ask for this? You can ignore it: nothing changes until you choose a new password.</p>`),
   };
 }
 
 // ---------- Offboarding (someone leaving) ----------
 export function resignationReceivedEmail({ firstName, employeeName, lastDay, reason, link }) {
   return {
-    subject: `${employeeName} has resigned   last day ${lastDay}`,
+    subject: `${employeeName} has resigned: last day ${lastDay}`,
     text: `Hi ${firstName}, ${employeeName} has resigned. Their notice period has started and their last day is ${lastDay}.${reason ? ` Reason: ${reason}` : ''} Send them an offboarding checklist: ${link}`,
     html: layout(`
       <p>Hi ${esc(firstName)},</p>
@@ -370,13 +370,13 @@ export function resignationReceivedEmail({ firstName, employeeName, lastDay, rea
 
 export function offboardingChecklistEmail({ firstName, businessName, itemCount, deadline, termination, link }) {
   return {
-    subject: termination ? `Your exit from ${businessName}   please complete these steps` : `Your offboarding checklist from ${businessName}`,
+    subject: termination ? `Your exit from ${businessName}. Please complete these steps` : `Your offboarding checklist from ${businessName}`,
     text: `Hi ${firstName}, ${termination ? `your employment with ${businessName} is ending.` : `thank you for your time at ${businessName}.`} Please complete your ${itemCount} offboarding steps by ${deadline}. ${link}`,
     html: layout(`
       <p>Hi ${esc(firstName)},</p>
       ${termination
         ? `<p>Your employment with <strong>${esc(businessName)}</strong> is ending. To close things off properly, please complete the <strong>${itemCount} steps</strong> below by <strong>${esc(deadline)}</strong>.</p>`
-        : `<p>Thank you for your time at <strong>${esc(businessName)}</strong>. Before you go, please complete the <strong>${itemCount} offboarding steps</strong> by <strong>${esc(deadline)}</strong>   things like your handover note and returning company items.</p>`}
+        : `<p>Thank you for your time at <strong>${esc(businessName)}</strong>. Before you go, please complete the <strong>${itemCount} offboarding steps</strong> by <strong>${esc(deadline)}</strong>, things like your handover note and returning company items.</p>`}
       <p>If anything is unclear, speak to HR.</p>
       ${button(link, 'Open my checklist')}`),
   };

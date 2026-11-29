@@ -1,5 +1,5 @@
 import * as employeeModel from '../models/employeeModel.js';
-import { listFlagged } from './attendanceService.js';
+import { listFlagged, getRegister } from './attendanceService.js';
 import * as attendanceModel from '../models/attendanceModel.js';
 import * as leaveModel from '../models/leaveModel.js';
 import * as customerModel from '../models/customerModel.js';
@@ -32,6 +32,10 @@ export async function getDashboard(auth, scope) {
     leaveScope ? leaveModel.countPending(auth.orgId, scopeCondition(leaveScope, auth.employee)) : 0,
   ]);
 
+  // Today's register knows each person's working days: day-off people aren't "not clocked in"
+  const register = await getRegister(auth, scope, today);
+  const expectedToday = Math.max(0, headcount - onLeave - register.summary.offDay);
+
   // Only flags ready for a decision (explained, or 24 hours passed)   never your own
   const flaggedForMe = reviewScope ? (await listFlagged(auth)).filter((f) => f.stage === 'ready').length : 0;
 
@@ -43,8 +47,10 @@ export async function getDashboard(auth, scope) {
       present: attendance.present,
       late: attendance.late,
       onLeave,
-      absent: Math.max(0, headcount - attendance.present - onLeave),
-      attendanceRate: headcount ? Math.round((attendance.present / Math.max(1, headcount - onLeave)) * 100) : 0,
+      // Only people who are meant to work today (their own schedule, or the company's)
+      absent: register.summary.absent,
+      offDay: register.summary.offDay,
+      attendanceRate: expectedToday ? Math.round((attendance.present / expectedToday) * 100) : 0,
     },
     needsAttention: { pendingLeave, flaggedClockIns: flaggedForMe },
     byDepartment,

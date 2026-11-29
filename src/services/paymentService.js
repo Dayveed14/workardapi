@@ -88,7 +88,8 @@ export async function removePayment(auth, paymentId) {
 
   await withTransaction(async (db) => {
     const invoice = await invoiceModel.findById(auth.orgId, payment.invoice_id, toDateString(), { forUpdate: true }, db);
-    await paymentModel.remove(payment.id, db);
+    // Someone removed it a moment ago (double click): nothing to do, and no second log entry
+    if (!(await paymentModel.remove(payment.id, db))) throw new AppError(404, 'Payment not found');
     await refreshInvoiceTotals(invoice, db);
   });
 

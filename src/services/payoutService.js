@@ -31,7 +31,13 @@ const BATCH_SIZE = 100; // Paystack's limit per bulk request
 async function getSecretKey(orgId) {
   const settings = await payrollSettingsModel.get(orgId);
   if (!settings.paystack_secret_enc) return null;
-  return decrypt(settings.paystack_secret_enc);
+  try {
+    return decrypt(settings.paystack_secret_enc);
+  } catch {
+    // Saved with a different ENCRYPTION_KEY: treat as not connected (they reconnect Paystack)
+    console.error(`Paystack key for organisation ${orgId} can't be decrypted: was ENCRYPTION_KEY changed?`);
+    return null;
+  }
 }
 
 export async function listBanks(orgId) {
@@ -61,7 +67,7 @@ export async function payWithPaystack(auth, runId) {
 
     const missing = items.filter((i) => !i.account_number || !i.bank_code).map((i) => `${i.first_name} ${i.last_name}`);
     if (missing.length) {
-      throw new AppError(422, `Bank details (with bank chosen from the list) are missing for: ${missing.join(', ')}. Add them on the Pay tab, then cancel and redo this payroll   or pay these people by bank upload.`);
+      throw new AppError(422, `Bank details (with bank chosen from the list) are missing for: ${missing.join(', ')}. Add them on the Pay tab, then cancel and redo this payroll, or pay these people by bank upload.`);
     }
 
     for (const item of items) {
@@ -149,6 +155,14 @@ async function completeIfAllPaid(orgId, runId, userId = null) {
   if (done) await afterPaid(orgId, runId, userId);
 }
 
+// A transfer was reversed after the payroll was marked paid: the run needs attention again
+async function reopenIfPaid(orgId, runId) {
+  await withTransaction(async (db) => {
+    const run = await payrollRunModel.findById(orgId, runId, { forUpdate: true }, db);
+    if (run?.status === 'paid') await payrollRunModel.setStatus(run.id, 'processing', {}, db);
+  });
+}
+
 // ---------- Webhook from Paystack ----------
 // POST /api/webhooks/paystack/:orgId  (raw body   needed to check the signature)
 export async function handleWebhook(orgId, rawBody, signature) {
@@ -163,17 +177,21 @@ export async function handleWebhook(orgId, rawBody, signature) {
   const item = await payrollRunModel.findItemByReference(event.data?.reference);
   if (!item || item.organization_id !== Number(orgId)) return; // not a payroll transfer
 
+  // Paystack can send the same event twice, and events can arrive out of order.
+  // Each change is a single conditional UPDATE, so racing webhooks can't undo each other.
+  let changed;
   if (event.event === 'transfer.success') {
-    if (item.payment_status !== 'paid') {
-      await payrollRunModel.setItemPayment(item.id, { payment_status: 'paid', paid_at: new Date(), failure_reason: null });
-    }
+    changed = await payrollRunModel.setItemPaymentUnlessPaid(item.id, { payment_status: 'paid', paid_at: new Date(), failure_reason: null });
+  } else if (event.event === 'transfer.failed') {
+    // A "failed" for a transfer that already succeeded is stale: ignore it
+    changed = await payrollRunModel.setItemPaymentUnlessPaid(item.id, { payment_status: 'failed', failure_reason: event.data?.reason || 'Transfer failed' });
   } else {
-    // failed, or reversed (money came back)   can be retried with the same reference
-    await payrollRunModel.setItemPayment(item.id, {
-      payment_status: 'failed',
-      failure_reason: event.event === 'transfer.reversed' ? 'Reversed by the bank' : event.data?.reason || 'Transfer failed',
-    });
+    // Reversed: the money really came back, even after success. Retry with the same reference.
+    await payrollRunModel.setItemPayment(item.id, { payment_status: 'failed', failure_reason: 'Reversed by the bank' });
+    await reopenIfPaid(Number(orgId), item.run_id);
+    changed = true;
   }
+  if (!changed) return; // nothing new (a repeat, or a late "failed")
 
   await auditModel.log({
     orgId: Number(orgId),

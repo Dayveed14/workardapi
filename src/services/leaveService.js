@@ -4,6 +4,8 @@ import { getEmployeeOrFail } from './accessService.js';
 import { scopeCondition } from '../utils/scope.js';
 import { toDateString, countWorkingDays } from '../utils/dates.js';
 import { notify, notifyEmployees, reviewersFor } from './notificationService.js';
+import { withTransaction } from '../config/db.js';
+import * as employeeModel from '../models/employeeModel.js';
 import AppError from '../utils/AppError.js';
 
 function requireEmployee(auth) {
@@ -48,19 +50,27 @@ export async function requestLeave(auth, { leaveTypeId, startDate, endDate, reas
   const days = countWorkingDays(startDate, endDate);
   if (days === 0) throw new AppError(422, 'Those dates fall on a weekend', { startDate: 'Choose working days' });
 
-  if (await leaveModel.hasOverlap(me.id, startDate, endDate)) {
-    throw new AppError(409, 'You already have leave booked on some of these dates');
-  }
-
-  const balance = (await getBalances(auth.orgId, me.id)).find((b) => b.leaveTypeId === type.id);
-  if (!balance || balance.remaining < days) {
-    throw new AppError(422, `You only have ${balance?.remaining ?? 0} day(s) of ${type.name} left`, {
-      endDate: `Only ${balance?.remaining ?? 0} day(s) left`,
-    });
-  }
-
-  const id = await leaveModel.createRequest(auth.orgId, { employeeId: me.id, leaveTypeId: type.id, startDate, endDate, days, reason });
+  // Checked and saved one at a time for this person (row lock), so two requests sent at
+  // the same moment can't both pass the overlap or balance check
+  const id = await withTransaction(async (db) => {
+    await employeeModel.lockForUpdate(auth.orgId, me.id, db);
+    if (await leaveModel.hasOverlap(me.id, startDate, endDate, db)) {
+      throw new AppError(409, 'You already have leave booked on some of these dates');
+    }
+    const used = (await leaveModel.usedDaysByType(me.id, Number(startDate.slice(0, 4)), db))[type.id] || 0;
+    const remaining = Math.max(0, type.days_per_year - used);
+    if (remaining < days) {
+      throw new AppError(422, `You only have ${remaining} day(s) of ${type.name} left`, { endDate: `Only ${remaining} day(s) left` });
+    }
+    return leaveModel.createRequest(auth.orgId, { employeeId: me.id, leaveTypeId: type.id, startDate, endDate, days, reason }, db);
+  });
   await auditModel.log({ orgId: auth.orgId, userId: auth.userId, action: 'leave.requested', entityType: 'employee', entityId: me.id, details: `${type.name}: ${startDate} → ${endDate}` });
+  // Owners report to nobody: their leave is approved straight away and just recorded
+  if (auth.role?.isOwner) {
+    await leaveModel.setStatus(auth.orgId, id, { status: 'approved', reviewedBy: auth.userId, note: 'Owner: no approval needed', reviewedAt: new Date() });
+    await auditModel.log({ orgId: auth.orgId, userId: auth.userId, action: 'leave.approved', entityType: 'employee', entityId: me.id, details: `${type.name}: ${startDate} → ${endDate} (owner)` });
+    return leaveModel.findRequestById(auth.orgId, id);
+  }
   // Bell for whoever can approve it
   const approvers = await reviewersFor(auth.orgId, me.id, 'leave.approve');
   await notify(auth.orgId, approvers.map((a) => a.userId), {

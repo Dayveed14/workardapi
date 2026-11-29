@@ -7,8 +7,9 @@ import { storeFile, deleteFile } from './uploadService.js';
 import { resourceEmail } from './emailService.js';
 import { withTransaction } from '../config/db.js';
 import { env } from '../config/env.js';
-import { memberOfCondition, canTarget } from '../utils/audience.js';
+import { memberOfCondition } from '../utils/audience.js';
 import { cleanHtml, htmlToText } from '../utils/cleanHtml.js';
+import { canChangeWorkOf } from './authorityService.js';
 import AppError from '../utils/AppError.js';
 
 // ============================================================
@@ -17,7 +18,8 @@ import AppError from '../utils/AppError.js';
 //   files     → uploaded (PDF, Word, Excel, slides, images)   can't be edited here;
 //               "Upload new version" replaces it and keeps the old one in the history
 // Who sees one:   people in its group (and anyone with resources.manage "all")
-// Who changes it: anyone allowed to share with its group (resources.manage scope)
+// Who changes it: whoever shared it, people above them in the reporting line, and owners
+//                 (an owner's resource: owners only)   see services/authorityService.js
 // "Send to team": bell (and optional email) for everyone in the group
 // ============================================================
 
@@ -29,10 +31,10 @@ function visibleCondition(auth) {
   return { sql: `(${member.sql} OR r.created_by = ?)`, params: [...member.params, auth.userId] };
 }
 
+// Who may edit / rename / upload a new version / delete: whoever created it, people above
+// them in the reporting line, and owners. An owner's resource: owners only. (services/authorityService.js)
 async function canManage(auth, resource) {
-  const audience = audienceOf(resource);
-  const team = audience.type === 'team' ? await audienceModel.findTeam(auth.orgId, audience.id) : null;
-  return canTarget(auth.permissions['resources.manage'], auth.employee, audience, team);
+  return canChangeWorkOf(auth, resource.created_by);
 }
 
 async function getVisibleOrFail(auth, id) {
@@ -44,7 +46,7 @@ async function getVisibleOrFail(auth, id) {
 
 async function getManageableOrFail(auth, id) {
   const resource = await getVisibleOrFail(auth, id);
-  if (!(await canManage(auth, resource))) throw new AppError(403, 'Only managers of this group can change it');
+  if (!(await canManage(auth, resource))) throw new AppError(403, 'Only the person who shared it, their managers or an owner can change this');
   return resource;
 }
 
@@ -95,7 +97,7 @@ export async function create(auth, data, file) {
 // Edit a document (title / description / body). Files can only get a new version.
 export async function update(auth, id, data) {
   const resource = await getManageableOrFail(auth, id);
-  if (resource.kind === 'file' && data.body !== undefined) throw new AppError(422, 'Files can’t be edited here   upload a new version instead');
+  if (resource.kind === 'file' && data.body !== undefined) throw new AppError(422, 'Files can’t be edited here. Upload a new version instead');
 
   await withTransaction(async (db) => {
     const locked = await resourceModel.lock(auth.orgId, id, db);
@@ -118,7 +120,7 @@ export async function update(auth, id, data) {
 // Upload a new version of a file
 export async function replaceFile(auth, id, file) {
   const resource = await getManageableOrFail(auth, id);
-  if (resource.kind !== 'file') throw new AppError(422, 'Only uploaded files get new versions   edit documents directly');
+  if (resource.kind !== 'file') throw new AppError(422, 'Only uploaded files get new versions. Edit documents directly');
   if (!file) throw new AppError(422, 'Choose a file to upload', { file: 'Choose a file' });
   const stored = await storeFile(file, { orgId: auth.orgId, subfolder: 'resources', devMaxKb: 2048 });
   await withTransaction(async (db) => {

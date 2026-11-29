@@ -95,7 +95,7 @@ export const DEFAULT_ROLES = [
   },
   {
     name: 'HR Manager',
-    description: 'Manages people: employees, documents, attendance, leave   and prepares payroll.',
+    description: 'Manages people: employees, documents, attendance, leave, and prepares payroll.',
     permissions: {
       'dashboard.view': 'all',
       'employees.view': 'all',
@@ -125,7 +125,7 @@ export const DEFAULT_ROLES = [
   },
   {
     name: 'Finance Officer',
-    description: 'Handles money: invoices, payments, expenses, reports   and approves & pays payroll.',
+    description: 'Handles money: invoices, payments, expenses, reports, and approves & pays payroll.',
     permissions: {
       'dashboard.view': 'all',
       'employees.view': 'all',

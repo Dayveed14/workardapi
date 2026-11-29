@@ -30,13 +30,14 @@ function requireEmployee(auth) {
 }
 
 // How much this person can ask for right now
-export async function myLimits(auth) {
+// db + rules are passed when called inside a transaction (no second connection needed)
+export async function myLimits(auth, db = undefined, knownRules = null) {
   const me = requireEmployee(auth);
-  const pay = await employeePayModel.find(me.id);
+  const pay = await employeePayModel.find(me.id, db);
   const basic = Number(pay?.basic_kobo || 0);
-  const openLoans = await requestModel.openLoanTotal(me.id);
-  const advanceOpen = await requestModel.hasOpenAdvance(me.id);
-  const rules = await getRules(auth.orgId);
+  const openLoans = await requestModel.openLoanTotal(me.id, db);
+  const advanceOpen = await requestModel.hasOpenAdvance(me.id, db);
+  const rules = knownRules || (await getRules(auth.orgId));
   // Loan ceiling: X% of a year's basic, never above the company's ₦ ceiling (if it set one)
   const loanCeiling = Math.min(Math.floor((basic * 12 * rules.loanMaxPercent) / 100), rules.loanMaxKobo ?? Infinity);
   return {
@@ -63,27 +64,52 @@ export async function myLimits(auth) {
 
 export async function createRequest(auth, { type, amountKobo, reason }) {
   const me = requireEmployee(auth);
-  const limits = await myLimits(auth);
-  if (!limits.basicMonthlyKobo) throw new AppError(422, 'Your salary isn’t set up in payroll yet   ask HR first');
-  if (!limits[type].enabled) throw new AppError(403, `Your company doesn’t offer ${TYPE_NAMES[type]}s`);
-  if (type === 'advance' && limits.advance.open) throw new AppError(409, 'You already have a salary advance open');
-  const max = limits[type].maxKobo;
-  if (amountKobo > max) {
-    throw new AppError(422, `The most you can ask for is ${formatNaira(max)}`, { amount: `Up to ${formatNaira(max)}` });
-  }
+  const rules = await getRules(auth.orgId);
 
-  const plan = repaymentPlan(await getRules(auth.orgId), type, amountKobo);
-  const id = await requestModel.create(auth.orgId, {
-    employeeId: me.id,
-    type,
-    amountKobo,
-    reason,
-    totalKobo: plan.totalKobo,
-    monthlyKobo: plan.monthlyKobo,
-    months: plan.months,
-    interestRateBp: plan.interestRateBp,
+  // The limits are checked and the request saved one at a time for this person (row lock),
+  // so many requests sent at the same moment can't all pass "one advance open" or the loan limit
+  const id = await withTransaction(async (db) => {
+    await employeeModel.lockForUpdate(auth.orgId, me.id, db);
+    const limits = await myLimits(auth, db, rules);
+    if (!limits.basicMonthlyKobo) throw new AppError(422, 'Your salary isn’t set up in payroll yet. Ask HR first');
+    if (!limits[type].enabled) throw new AppError(403, `Your company doesn’t offer ${TYPE_NAMES[type]}s`);
+    if (type === 'advance' && limits.advance.open) throw new AppError(409, 'You already have a salary advance open');
+    const max = limits[type].maxKobo;
+    if (amountKobo > max) {
+      throw new AppError(422, `The most you can ask for is ${formatNaira(max)}`, { amount: `Up to ${formatNaira(max)}` });
+    }
+    const plan = repaymentPlan(rules, type, amountKobo);
+    return requestModel.create(
+      auth.orgId,
+      {
+        employeeId: me.id,
+        type,
+        amountKobo,
+        reason,
+        totalKobo: plan.totalKobo,
+        monthlyKobo: plan.monthlyKobo,
+        months: plan.months,
+        interestRateBp: plan.interestRateBp,
+      },
+      db
+    );
   });
   await auditModel.log({ orgId: auth.orgId, userId: auth.userId, action: `request.${type}`, entityType: 'employee', entityId: me.id, details: formatNaira(amountKobo) });
+
+  // Owners report to nobody: approved straight away (the company's limits above still apply).
+  // The payroll team is told to pay it out, and payroll deducts it as usual.
+  if (auth.role?.isOwner) {
+    await requestModel.setStatus(auth.orgId, id, { status: 'approved', decided_by: auth.userId, decided_at: new Date(), decision_note: 'Owner: no approval needed' });
+    await auditModel.log({ orgId: auth.orgId, userId: auth.userId, action: 'request.approved', entityType: 'employee', entityId: me.id, details: `${TYPE_NAMES[type]} ${formatNaira(amountKobo)} (owner)` });
+    const payroll = await reviewersFor(auth.orgId, me.id, 'payroll.manage');
+    await notify(auth.orgId, payroll.map((p) => p.userId), {
+      type: 'request.to_pay',
+      title: `Pay out: ${auth.userName}’s ${TYPE_NAMES[type]} of ${formatNaira(amountKobo)}`,
+      link: '/requests?tab=payouts',
+      actorUserId: auth.userId,
+    });
+    return requestModel.findById(auth.orgId, id);
+  }
 
   // Tell whoever approves: the line manager, or (if none) people with requests.approve over them
   const request = await requestModel.findById(auth.orgId, id);

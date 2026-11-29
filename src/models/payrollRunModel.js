@@ -157,3 +157,11 @@ export async function listForEmployee(employeeId, db = pool) {
   );
   return rows;
 }
+
+// Webhook-safe update: changes the item only if it isn't already paid.
+// Returns true if it changed (so a repeated or late webhook does nothing).
+export async function setItemPaymentUnlessPaid(itemId, fields, db = pool) {
+  const sets = Object.keys(fields).map((c) => `${c} = ?`);
+  const [result] = await db.query(`UPDATE payroll_items SET ${sets.join(', ')} WHERE id = ? AND payment_status <> 'paid'`, [...Object.values(fields), itemId]);
+  return result.affectedRows > 0;
+}

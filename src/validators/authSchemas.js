@@ -39,6 +39,11 @@ export const resetPasswordSchema = z.object({
   password,
 });
 
+export const selectOrganizationSchema = z.object({
+  selectToken: z.string().min(10, 'Log-in expired'),
+  organizationId: z.coerce.number().int().positive(),
+});
+
 export const switchOrganizationSchema = z.object({
   organizationId: z.coerce.number().int().positive(),
 });

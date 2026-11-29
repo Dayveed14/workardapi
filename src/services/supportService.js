@@ -48,7 +48,7 @@ export async function grant(auth, { hours, reason }) {
   await supportGrantModel.revokeAll(auth.orgId); // one at a time
   const expiresAt = new Date(Date.now() + hours * 3600_000);
   await supportGrantModel.create(auth.orgId, { grantedBy: auth.userId, reason, expiresAt });
-  await auditModel.log({ orgId: auth.orgId, userId: auth.userId, action: 'support.granted', details: `${hours} hour${hours === 1 ? '' : 's'}${reason ? `   ${reason}` : ''}` });
+  await auditModel.log({ orgId: auth.orgId, userId: auth.userId, action: 'support.granted', details: `${hours} hour${hours === 1 ? '' : 's'}${reason ? ` · ${reason}` : ''}` });
   return status(auth);
 }
 

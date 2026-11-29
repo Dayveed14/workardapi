@@ -1438,6 +1438,75 @@ try {
   r = await staff('DELETE', `/resources/${priceList}`);
   check('team members can’t delete materials', r.status === 403);
 
+  console.log('\nWho can change a post or resource: the author, their managers, owners');
+  const [[hrEmp]] = await pool.query('SELECT id FROM employees WHERE email = ?', [hrEmail]);
+  r = await hr('PATCH', `/announcements/${teamPost}`, { isPinned: false });
+  check('HR (company-wide, but not above the author) can’t change a supervisor’s post', r.status === 403, r.data);
+  r = await hr('PATCH', `/resources/${scriptDoc}`, { body: '<p>HR edit</p>' });
+  check('…or their resource', r.status === 403, r.data);
+  r = await sup('PATCH', `/announcements/${companyPost}`, { isPinned: false });
+  check('nobody below an owner can change an owner’s post', r.status === 403, r.data);
+  r = await hr('DELETE', `/announcements/${companyPost}`);
+  check('…not even HR', r.status === 403, r.data);
+  r = await owner('GET', '/resources');
+  const handbook = r.data.find((x) => x.title === 'Company handbook');
+  r = await hr('PATCH', `/resources/${handbook.id}`, { body: '<p>HR edit</p>' });
+  check('…or an owner’s resource', r.status === 403, r.data);
+  r = await sup('GET', '/resources');
+  check('the list says who can change what', r.data.find((x) => x.id === scriptDoc)?.canManage === true && r.data.find((x) => x.id === handbook.id)?.canManage === false, r.data.map((x) => [x.title, x.canManage]));
+  r = await owner('PATCH', `/resources/${scriptDoc}`, { body: '<p>Owner tidied this up.</p>' });
+  check('an owner can change anyone’s resource', r.status === 200 && r.data.version === 3, r.data);
+
+  await owner('PATCH', `/employees/${supId}`, { managerId: hrEmp.id });
+  r = await hr('PATCH', `/announcements/${teamPost}`, { isPinned: false });
+  check('once HR is the author’s line manager, they can change the post', r.status === 200, r.data);
+  r = await hr('PATCH', `/resources/${scriptDoc}`, { body: '<p>Checked by HR.</p>' });
+  check('…and the resource', r.status === 200, r.data);
+  await owner('PATCH', `/employees/${supId}`, { managerId: null });
+  r = await hr('PATCH', `/resources/${scriptDoc}`, { body: '<p>again</p>' });
+  check('…and can’t once they no longer manage them', r.status === 403, r.data);
+
+  r = await staff('POST', `/announcements/${companyPost}/comments`, { body: 'Thanks!' });
+  const staffThanks = r.data.id;
+  r = await hr('DELETE', `/announcements/comments/${staffThanks}`);
+  check('someone not above the commenter can’t remove their comment', r.status === 403, r.data);
+  r = await sup('DELETE', `/announcements/comments/${staffThanks}`);
+  check('their team supervisor can', r.status === 204, r.data);
+
+  // A second owner (Settings → Roles: anyone can be given the Owner role)
+  const coOwnerEmail = `coowner${stamp}@test.ng`;
+  r = await owner('POST', '/employees', { firstName: 'Ngozi', lastName: 'Partner', email: coOwnerEmail, sendInvite: true, roleId: roles.Owner });
+  const coOwnerId = r.data.employee?.id;
+  const coOwner = client();
+  r = await coOwner('POST', `/invites/${linkFor(coOwnerEmail)}/accept`, { password: 'partner123' });
+  check('an owner makes someone else an owner', r.data.role?.isOwner === true, r.data.role);
+  r = await coOwner('PATCH', `/announcements/${companyPost}`, { isPinned: true });
+  check('another owner can change an owner’s post', r.status === 200, r.data);
+
+  console.log('\nOwners report to nobody');
+  r = await hr('PATCH', `/employees/${ownerEmp.id}`, { jobTitle: 'Changed by HR' });
+  check('HR can’t edit an owner’s profile', r.status === 403, r.data);
+  r = await hr('PUT', `/employees/${ownerEmp.id}/pay`, { basic: 1, housing: 0, transport: 0, items: [] });
+  check('…or set an owner’s pay', r.status === 403, r.data);
+  r = await coOwner('PATCH', `/employees/${ownerEmp.id}`, { jobTitle: 'Managing Director' });
+  check('another owner can', r.status === 200 && r.data.job_title === 'Managing Director', r.data);
+  r = await hr('POST', '/reviews/start', { period: lastMonth, employeeIds: [ownerEmp.id] });
+  check('HR can’t start a review of an owner', r.status === 403 || r.data.created === 0, r.data);
+  r = await coOwner('POST', '/reviews/start', { period: lastMonth, employeeIds: [ownerEmp.id] });
+  check('another owner can', r.data.created === 1, r.data);
+  const ownerLeave = (await owner('GET', '/me/leave')).data.balances.find((b) => b.name === 'Annual leave');
+  const ld = new Date();
+  ld.setDate(ld.getDate() + 40);
+  const ownerLeaveDay = `${ld.getFullYear()}-${String(ld.getMonth() + 1).padStart(2, '0')}-${String(ld.getDate()).padStart(2, '0')}`;
+  r = await owner('POST', '/me/leave', { leaveTypeId: ownerLeave.leaveTypeId, startDate: ownerLeaveDay, endDate: ownerLeaveDay, reason: 'Owner day off' });
+  check('an owner’s leave is approved straight away (nobody to ask)', [200, 201].includes(r.status) && r.data.status === 'approved', r.data);
+  r = await staff('POST', '/me/leave', { leaveTypeId: ownerLeave.leaveTypeId, startDate: ownerLeaveDay, endDate: ownerLeaveDay });
+  check('…while staff leave still waits for approval', r.data.status === 'pending', r.data);
+  if (r.data.id) await staff('POST', `/me/leave/${r.data.id}/cancel`);
+  // (the co-owner leaves again so the head counts further down stay the same)
+  r = await owner('POST', `/employees/${coOwnerId}/exit`, {});
+  check('only an owner can exit another owner (and does)', r.status === 200, r.data);
+
   console.log('\nProjects & tasks with several people');
   r = await sup('GET', '/projects/groups');
   check('supervisor can create projects for their team', r.data.length === 1 && r.data[0].type === 'team', r.data);
@@ -2070,6 +2139,84 @@ try {
   r = await admin('GET', '/admin/overview');
   check('admin log out', r.status === 401);
 
+  console.log('\nOne person, two companies: pick a company at log-in');
+  // Kemi works at Ada Fashion…
+  const kemiEmail = `kemi${stamp}@test.ng`;
+  r = await owner('POST', '/employees', { firstName: 'Kemi', lastName: 'Ade', email: kemiEmail, sendInvite: true, roleId: roles.Employee });
+  const kemiInA = r.data.employee?.id;
+  const kemi = client();
+  r = await kemi('POST', `/invites/${linkFor(kemiEmail)}/accept`, { password: 'kemi12345' });
+  check('Kemi joins Ada Fashion', r.status === 200, r.data);
+  const bossB = client();
+  const bossBEmail = `bossb${stamp}@test.ng`;
+  r = await bossB('POST', '/auth/register', { fullName: 'Tunde Bello', organizationName: 'Bello Foods', email: bossBEmail, password: 'secret123', plan: 'enterprise' });
+  r = await bossB('POST', '/auth/verify-otp', { challengeToken: r.data.challengeToken, code: codeFor(bossBEmail) });
+  check('a second company signs up', r.status === 200 && r.data.organization?.name === 'Bello Foods', r.data);
+  const orgB = r.data.organization.id;
+  r = await bossB('POST', '/employees', { firstName: 'Kemi', lastName: 'Ade', email: kemiEmail, sendInvite: true, roleId: (await bossB('GET', '/organization/structure')).data.roles.find((x) => x.name === 'Employee').id });
+  const chidiInB = r.data.employee?.id;
+  const kemiInvite = linkFor(kemiEmail); // read now: the onboarding email comes next
+  check('Bello Foods hires Kemi, who already works at Ada Fashion', r.status === 201, r.data);
+  r = await bossB('GET', '/onboarding/templates');
+  const bChecklist = r.data.find((t) => t.kind === 'onboarding' || !t.kind) || r.data[0];
+  r = await bossB('POST', '/onboarding', { employeeId: chidiInB, templateId: bChecklist.id, startDate: today });
+  check('…and starts their onboarding before they’ve joined', r.status === 201, r.data);
+  const staffB = client();
+  r = await staffB('GET', `/invites/${kemiInvite}`);
+  check('the invite page says they already have an account', r.data.hasAccount === true, r.data);
+  r = await staffB('POST', `/invites/${kemiInvite}/accept`, { password: 'kemi12345' });
+  check('they join with their existing password and land in the new company', r.status === 200 && r.data.organization?.id === orgB && r.data.organizations?.length === 2, r.data);
+  r = await staffB('GET', '/notifications');
+  check('…and the bell points them to their onboarding checklist', r.data.items?.some((n) => n.type === 'onboarding.started' && /Bello Foods/.test(n.title) && /^\/onboarding\//.test(n.link)), r.data.items?.map((n) => n.title));
+  r = await staffB('GET', '/onboarding/mine');
+  check('…which is on their dashboard', r.data?.employee_id === chidiInB || r.data?.isJoiner === true, r.data);
+
+  const login2 = client();
+  r = await login2('POST', '/auth/login', { email: kemiEmail, password: 'kemi12345' });
+  r = await login2('POST', '/auth/verify-otp', { challengeToken: r.data.challengeToken, code: codeFor(kemiEmail) });
+  check('logging in asks which company to open (no session yet)', r.data.requiresOrganization === true && r.data.organizations.length === 2 && r.data.selectToken && !r.data.user, r.data);
+  const pick = r.data;
+  check('…showing unread notifications for each company', pick.organizations.find((o) => o.id === orgB)?.unread >= 1, pick.organizations);
+  r = await login2('GET', '/auth/me');
+  check('…and nothing is open until they choose', r.status === 401);
+  r = await login2('POST', '/auth/verify-otp', { challengeToken: pick.selectToken, code: '000000' });
+  check('the choose-a-company token can’t be used as a log-in code', [400, 401].includes(r.status), r.data);
+  r = await login2('POST', '/auth/select-organization', { selectToken: pick.selectToken, organizationId: 999999999 });
+  check('they can’t open a company they don’t belong to', r.status === 403, r.data);
+  r = await login2('POST', '/auth/select-organization', { selectToken: 'not-a-real-token-at-all', organizationId: orgB });
+  check('a made-up token is refused', r.status === 401, r.data);
+  r = await login2('POST', '/auth/select-organization', { selectToken: pick.selectToken, organizationId: orgB });
+  check('choosing Bello Foods opens it', r.status === 200 && r.data.organization?.id === orgB && r.data.role?.name === 'Employee', r.data);
+  r = await login2('GET', '/employees');
+  check('…with Bello Foods permissions only', r.status === 403);
+  r = await login2('POST', '/auth/switch-organization', { organizationId: pick.organizations.find((o) => o.id !== orgB).id });
+  check('the switcher still moves between companies', r.status === 200 && r.data.organization?.name === 'Ada Fashion House', r.data.organization);
+  r = await bossB('GET', `/employees/${kemiInA}`);
+  check('Bello Foods can’t see Kemi’s Ada Fashion record', [403, 404].includes(r.status), r.status);
+
+  // Onboarding started for someone who can already log in → bell straight away
+  r = await bossB('GET', '/onboarding/mine');
+  r = await bossB('GET', '/onboarding');
+  const bOnb = (r.data.onboardings || r.data).find?.((o) => o.employee_id === chidiInB);
+  if (bOnb) await bossB('POST', `/onboarding/${bOnb.id}/cancel`);
+  r = await bossB('POST', '/onboarding', { employeeId: chidiInB, templateId: bChecklist.id, startDate: today });
+  const bellB = await staffB('GET', '/notifications');
+  check('starting onboarding for someone already on Workard rings their bell', bellB.data.items?.filter((n) => n.type === 'onboarding.started').length >= 2, bellB.data.items?.map((n) => n.title));
+
+  // The dashboard's "Not clocked in" only counts people meant to work today
+  const isoToday = ((new Date().getDay() + 6) % 7) + 1; // Monday = 1 … Sunday = 7
+  await bossB('PUT', '/organization/attendance-schedule', { days: [1, 2, 3, 4, 5, 6, 7].filter((d) => d !== isoToday), start: '08:00', end: '17:00', graceMinutes: 15 });
+  r = await bossB('GET', '/dashboard');
+  check('on a day off, nobody counts as “not clocked in”', r.data.today.absent === 0 && r.data.today.offDay === r.data.headcount, r.data.today);
+  await bossB('PUT', '/organization/attendance-schedule', { days: [1, 2, 3, 4, 5, 6, 7], start: '00:00', end: '23:59', graceMinutes: 0 });
+  r = await bossB('GET', '/dashboard');
+  check('on a working day, everyone who hasn’t clocked in counts', r.data.today.absent === r.data.headcount && r.data.today.offDay === 0, r.data.today);
+
+  r = await anon('POST', '/auth/login', { email: ownerEmail, password: 'secret123' });
+  r = await anon('POST', '/auth/verify-otp', { challengeToken: r.data.challengeToken, code: codeFor(ownerEmail) });
+  check('someone in one company goes straight in (no picker)', r.status === 200 && r.data.organization && !r.data.requiresOrganization, r.data);
+  await anon('POST', '/auth/logout');
+
   console.log('\nForgot password');
   r = await anon('POST', '/auth/forgot-password', { email: `nobody${stamp}@test.ng` });
   check('unknown email gets the same answer', r.status === 200 && r.data.challengeToken);
@@ -2080,6 +2227,12 @@ try {
   check('reset logs out other sessions', r.status === 401);
   r = await anon('POST', '/auth/login', { email: ownerEmail, password: 'newpass123' });
   check('can log in with the new password', r.data.requiresOtp === true, r.data);
+
+  console.log('\nLog-in limits (one office shares one IP address)');
+  const guesses = await Promise.all(Array.from({ length: 22 }, () => anon('POST', '/auth/login', { email: `victim${stamp}@test.ng`, password: 'wrong-guess1' })));
+  check('guessing one account’s password is stopped after 20 tries', guesses.filter((x) => x.status === 429).length >= 2, guesses.map((x) => x.status).join(','));
+  r = await anon('POST', '/auth/login', { email: ownerEmail, password: 'newpass123' });
+  check('…but colleagues on the same Wi-Fi can still log in', r.status === 200 && r.data.requiresOtp, r.data);
 
   r = await owner('GET', '/organization/audit-logs');
   check('activity log recorded actions', Array.isArray(r.data) && r.data.length > 5, r.data);

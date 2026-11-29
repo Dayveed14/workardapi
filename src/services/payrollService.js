@@ -176,9 +176,11 @@ function canApprove(auth, run) {
 // month already starts from them. "Copy from" also brings over an earlier month's
 // bonuses and one-off deductions (people who have left are simply skipped).
 export async function createRun(auth, { period, copyFrom }) {
+  // The settings row must exist before it can be locked. Created on its own (not inside the
+  // transaction): many first-ever "Prepare" clicks at once would otherwise deadlock on the insert.
+  await payrollSettingsModel.ensure(auth.orgId);
   const id = await withTransaction(async (db) => {
     // Lock this organisation's payroll so two people can't create the same month twice
-    await payrollSettingsModel.ensure(auth.orgId, db);
     await payrollSettingsModel.lock(auth.orgId, db);
 
     if (await payrollRunModel.findActiveForPeriod(auth.orgId, period, db)) {
@@ -187,7 +189,7 @@ export async function createRun(auth, { period, copyFrom }) {
     let copied = null;
     if (copyFrom) {
       const source = await getRunOrFail(auth.orgId, copyFrom, {}, db);
-      if (source.status === 'cancelled') throw new AppError(422, 'That payroll was cancelled   copy from another month');
+      if (source.status === 'cancelled') throw new AppError(422, 'That payroll was cancelled. Copy from another month');
       if (source.period === period) throw new AppError(422, 'Choose a different month to copy into');
       copied = adjustmentsOf(await payrollRunModel.listItems(source.id, db));
     }
@@ -227,7 +229,7 @@ export async function adjustItem(auth, itemId, { bonusKobo, oneOffDeductionKobo 
     const settings = settingsForCalc(await payrollSettingsModel.get(auth.orgId, db));
     const { to } = monthRange(run.period);
     const row = (await employeePayModel.listPayable(auth.orgId, to, db)).find((r) => r.employee_id === item.employee_id);
-    if (!row) throw new AppError(409, 'This employee is no longer payable   recalculate the payroll');
+    if (!row) throw new AppError(409, 'This employee is no longer payable. Recalculate the payroll');
 
     const days = { daysInPeriod: item.days_in_period, daysPayable: item.days_payable, unpaidLeaveDays: item.unpaid_leave_days };
     // keep this month's loan / advance repayments that are already on the payslip

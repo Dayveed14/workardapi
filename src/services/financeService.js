@@ -61,7 +61,7 @@ export async function createEntry(auth, data) {
     action: `${data.type}.recorded`,
     entityType: 'finance_entry',
     entityId: id,
-    details: `${category.name}: ${formatNaira(data.amountKobo)}   ${data.description}`,
+    details: `${category.name}: ${formatNaira(data.amountKobo)} · ${data.description}`,
   });
   return financeModel.findEntry(auth.orgId, id);
 }
@@ -81,7 +81,7 @@ export async function deleteEntry(auth, id) {
     action: `${entry.type}.deleted`,
     entityType: 'finance_entry',
     entityId: entry.id,
-    details: `${entry.category_name}: ${formatNaira(entry.amount_kobo)}   ${entry.description}`,
+    details: `${entry.category_name}: ${formatNaira(entry.amount_kobo)} · ${entry.description}`,
   });
 }
 

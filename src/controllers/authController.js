@@ -51,6 +51,11 @@ export const me = asyncHandler(async (req, res) => {
   res.json(session);
 });
 
+// POST /api/auth/select-organization   (log-in step 3 when you're in more than one company)
+export const selectOrganization = asyncHandler(async (req, res) => {
+  res.json(await authService.selectOrganization(req, res, req.body));
+});
+
 // POST /api/auth/switch-organization
 export const switchOrganization = asyncHandler(async (req, res) => {
   res.json(await authService.switchOrganization(req, res, req.body.organizationId));

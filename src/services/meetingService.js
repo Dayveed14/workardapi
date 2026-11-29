@@ -207,7 +207,7 @@ export async function cancelMeeting(auth, id) {
 export async function skipDate(auth, id, date, skip = true) {
   const meeting = await getVisibleOrFail(auth, id);
   if (!canEdit(auth, meeting)) throw new AppError(403, 'Only the person who scheduled it can change it');
-  if (meeting.repeat_rule === 'none') throw new AppError(409, 'This meeting doesn’t repeat   cancel the whole meeting instead');
+  if (meeting.repeat_rule === 'none') throw new AppError(409, 'This meeting doesn’t repeat. Cancel the whole meeting instead');
   if (skip) {
     if (!occurrences(meeting, date, date).length) throw new AppError(409, 'This meeting doesn’t happen on that day');
     if (date < toDateString()) throw new AppError(409, 'That date has passed');
@@ -216,7 +216,7 @@ export async function skipDate(auth, id, date, skip = true) {
     await notify(auth.orgId, people.map((p) => p.user_id).filter(Boolean), {
       type: 'meeting.cancelled',
       title: `${meeting.title} on ${date} is off`,
-      body: 'Just this date   the other dates go ahead as planned.',
+      body: 'Just this date: the other dates go ahead as planned.',
       link: `/meetings/${meeting.id}`,
       actorUserId: auth.userId,
     });

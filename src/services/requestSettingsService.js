@@ -51,6 +51,6 @@ export async function updateRules(auth, data) {
 
 export async function resetRules(auth) {
   await requestSettingModel.remove(auth.orgId);
-  await auditModel.log({ orgId: auth.orgId, userId: auth.userId, action: 'requests.settings_updated', details: `back to the defaults   ${describe(DEFAULT_RULES)}` });
+  await auditModel.log({ orgId: auth.orgId, userId: auth.userId, action: 'requests.settings_updated', details: `back to the defaults · ${describe(DEFAULT_RULES)}` });
   return getRules(auth.orgId);
 }

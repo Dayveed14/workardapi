@@ -188,3 +188,52 @@ export async function emailOptions(orgId, db = pool) {
   );
   return rows;
 }
+
+// ---------- Who is above whom (see services/authorityService.js) ----------
+
+// A person's standing in a company: are they an owner, and which employee record is theirs
+// (their employee record is found even if they have left, so their line still counts)
+export async function standingOf(orgId, userId, db = pool) {
+  const [[membership]] = await db.query(
+    `SELECT r.is_owner FROM memberships m JOIN roles r ON r.id = m.role_id
+      WHERE m.organization_id = ? AND m.user_id = ? AND m.status = 'active' LIMIT 1`,
+    [orgId, userId]
+  );
+  const [[employee]] = await db.query(
+    "SELECT id FROM employees WHERE organization_id = ? AND user_id = ? ORDER BY status = 'active' DESC, id DESC LIMIT 1",
+    [orgId, userId]
+  );
+  return { isOwner: Boolean(membership?.is_owner), employeeId: employee?.id || null };
+}
+
+// Everyone above this employee in the reporting line: their line manager, the supervisor
+// of their team, and those people's managers and supervisors, all the way up.
+export async function bossesOf(orgId, employeeId, db = pool) {
+  const bosses = new Set();
+  let level = [employeeId];
+  for (let depth = 0; depth < 15 && level.length; depth += 1) {
+    const [rows] = await db.query(
+      `SELECT e.manager_id, t.supervisor_employee_id
+         FROM employees e LEFT JOIN teams t ON t.id = e.team_id AND t.organization_id = e.organization_id
+        WHERE e.organization_id = ? AND e.id IN (?)`,
+      [orgId, level]
+    );
+    const next = [];
+    for (const r of rows) {
+      for (const id of [r.manager_id, r.supervisor_employee_id]) {
+        if (id && id !== employeeId && !bosses.has(id)) {
+          bosses.add(id);
+          next.push(id);
+        }
+      }
+    }
+    level = next;
+  }
+  return bosses;
+}
+
+// Locks this person's employee row until the transaction ends, so two requests for the
+// same person (two leave requests, two advances…) are checked one after the other
+export async function lockForUpdate(orgId, id, db) {
+  await db.query('SELECT id FROM employees WHERE organization_id = ? AND id = ? FOR UPDATE', [orgId, id]);
+}

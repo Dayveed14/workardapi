@@ -145,7 +145,7 @@ export async function completeSetup(token, password) {
 }
 
 export async function removeAdmin(by, userId) {
-  if (Number(userId) === by.userId) throw new AppError(409, 'You can’t remove yourself   ask another super admin');
+  if (Number(userId) === by.userId) throw new AppError(409, 'You can’t remove yourself. Ask another super admin');
   if (!(await adminModel.isAdmin(userId))) throw new AppError(404, 'Not a super admin');
   if ((await adminModel.count()) <= 1) throw new AppError(409, 'Workard needs at least one super admin');
   await adminModel.remove(userId);

@@ -3,6 +3,7 @@ import { withTransaction } from '../config/db.js';
 import { env } from '../config/env.js';
 import * as userModel from '../models/userModel.js';
 import * as organizationModel from '../models/organizationModel.js';
+import * as notificationModel from '../models/notificationModel.js';
 import * as membershipModel from '../models/membershipModel.js';
 import * as employeeModel from '../models/employeeModel.js';
 import * as refreshTokenModel from '../models/refreshTokenModel.js';
@@ -37,12 +38,21 @@ function challengeResponse(user, purpose) {
 }
 
 // ---------- Session (what the frontend gets after logging in) ----------
+// Every company this person can log into, with how many unread notifications each has
+async function organizationsWithUnread(userId) {
+  const [organizations, unread] = await Promise.all([
+    membershipModel.listOrganizationsForUser(userId),
+    notificationModel.unreadByOrganization(userId),
+  ]);
+  return organizations.map((o) => ({ ...o, unread: unread[o.id] || 0 }));
+}
+
 export async function buildSession(userId, orgId) {
   const [user, context, organization, organizations] = await Promise.all([
     userModel.findById(userId),
     membershipModel.findContext(userId, orgId),
     organizationModel.findById(orgId),
-    membershipModel.listOrganizationsForUser(userId),
+    organizationsWithUnread(userId),
   ]);
   if (!user || !context || !organization) return null;
 
@@ -86,7 +96,7 @@ export async function register({ fullName, organizationName, email, phone, passw
   const existing = await userModel.findByEmail(email);
   if (existing) {
     throw new AppError(409, 'An account with this email already exists', {
-      email: existing.email_verified ? 'This email is already registered' : 'This email is registered but not verified   log in to verify it',
+      email: existing.email_verified ? 'This email is already registered' : 'This email is registered but not verified. Log in to verify it',
     });
   }
 
@@ -153,12 +163,34 @@ export async function verifyOtp(req, res, { challengeToken, code }) {
   if (locked?.locked_at) throw new AppError(403, 'This account is locked. Write to hello@workard.com.');
   if (challenge.purpose === 'signup') await userModel.markEmailVerified(challenge.userId);
 
-  const [firstOrg] = await membershipModel.listOrganizationsForUser(challenge.userId);
-  if (!firstOrg) throw new AppError(403, 'Your account is not active in any organisation');
-
+  const organizations = await organizationsWithUnread(challenge.userId);
+  if (!organizations.length) throw new AppError(403, 'Your account is not active in any organisation');
   await userModel.touchLastLogin(challenge.userId, new Date());
-  await issueTokens(req, res, challenge.userId, firstOrg.id);
-  return buildSession(challenge.userId, firstOrg.id);
+
+  // Works for more than one company → they choose which one to open (no session yet).
+  // The short-lived selectToken proves they already passed the password + code.
+  if (organizations.length > 1) {
+    return {
+      requiresOrganization: true,
+      organizations,
+      selectToken: tokenService.signChallengeToken({ userId: challenge.userId, purpose: 'select-organization' }),
+    };
+  }
+
+  await issueTokens(req, res, challenge.userId, organizations[0].id);
+  return buildSession(challenge.userId, organizations[0].id);
+}
+
+// Step 3 of login for people in more than one company: open the company they picked
+export async function selectOrganization(req, res, { selectToken, organizationId }) {
+  const challenge = tokenService.verifyChallengeToken(selectToken, ['select-organization']);
+  if (!challenge) throw new AppError(401, 'This log-in has expired. Please log in again.');
+  if ((await userModel.findById(challenge.userId))?.locked_at) throw new AppError(403, 'This account is locked. Write to hello@workard.com.');
+  const membership = await membershipModel.findByUserAndOrg(challenge.userId, organizationId);
+  if (!membership || membership.status !== 'active') throw new AppError(403, 'You are not a member of that organisation');
+
+  await issueTokens(req, res, challenge.userId, organizationId);
+  return buildSession(challenge.userId, organizationId);
 }
 
 export async function resendOtp({ challengeToken }) {

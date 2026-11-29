@@ -13,6 +13,7 @@ import { hashToken, randomToken } from './tokenService.js';
 import { issueTokens, buildSession } from './authService.js';
 import { password as passwordRule } from '../validators/common.js';
 import AppError from '../utils/AppError.js';
+import { notifyOnJoin } from './onboardingService.js';
 
 const INVITE_DAYS = 7;
 
@@ -120,6 +121,12 @@ export async function acceptInvite(req, res, token, { fullName, password }) {
   });
 
   await auditModel.log({ orgId: invite.organization_id, userId, action: 'invite.accepted', entityType: 'employee', entityId: invite.employee_id });
+  // An onboarding already waiting for them → bell (never blocks joining)
+  try {
+    await notifyOnJoin(invite.organization_id, invite.employee_id, userId);
+  } catch (err) {
+    console.error('Onboarding notification failed:', err.message);
+  }
   await issueTokens(req, res, userId, invite.organization_id);
   return buildSession(userId, invite.organization_id);
 }

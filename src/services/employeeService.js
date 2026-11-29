@@ -10,6 +10,7 @@ import { sendInvite } from './inviteService.js';
 import { uploadFile, deleteFile } from './uploadService.js';
 import { scopeCondition } from '../utils/scope.js';
 import { toDateString } from '../utils/dates.js';
+import { assertCanActOnEmployee } from './authorityService.js';
 import AppError from '../utils/AppError.js';
 import { checkCanAddEmployee } from './planLimitService.js';
 
@@ -69,6 +70,7 @@ export async function createEmployee(auth, data) {
 
 export async function updateEmployee(auth, id, data) {
   await getEmployeeOrFail(auth, 'employees.edit', id);
+  await assertCanActOnEmployee(auth, id, 'edit');
   if (data.email) {
     const sameEmail = await employeeModel.findByEmail(auth.orgId, data.email);
     if (sameEmail && sameEmail.id !== Number(id)) {
@@ -123,6 +125,7 @@ export async function uploadPhoto(auth, id, file) {
   const employee = isSelf
     ? await employeeModel.findById(auth.orgId, id)
     : await getEmployeeOrFail(auth, 'employees.edit', id);
+  if (!isSelf) await assertCanActOnEmployee(auth, id, 'change the photo of');
 
   const uploaded = await uploadFile(file, { orgId: auth.orgId, subfolder: 'photos' });
   await employeeModel.setPhoto(auth.orgId, id, uploaded.url, uploaded.publicId);

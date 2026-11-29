@@ -7,6 +7,7 @@ import { sendEmail, onboardingEmail } from './emailService.js';
 import { toDateString, addDays } from '../utils/dates.js';
 import { env } from '../config/env.js';
 import AppError from '../utils/AppError.js';
+import { notify } from './notificationService.js';
 
 // ============================================================
 // ONBOARDING
@@ -141,7 +142,29 @@ export async function startOnboarding(auth, { employeeId, templateId, startDate 
       console.error('Onboarding email failed:', err.message);
     }
   }
+  // Bell, if they can already log in (otherwise they get it when they accept their invite)
+  if (employee.user_id) await notifyJoiner(auth.orgId, employee.user_id, id, auth.userId);
   return getOnboarding(auth, id);
+}
+
+// "Your onboarding checklist is ready" in the bell → opens the checklist
+export async function notifyJoiner(orgId, userId, onboardingId, actorUserId = null) {
+  const org = await organizationModel.findById(orgId);
+  const items = await onboardingModel.listItems(onboardingId);
+  const mine = items.filter((i) => i.owner === 'new_joiner' && !i.done_at).length;
+  await notify(orgId, [userId], {
+    type: 'onboarding.started',
+    title: `Welcome to ${org.name}! Your onboarding checklist is ready`,
+    body: mine ? `${mine} thing${mine === 1 ? '' : 's'} for you to do` : null,
+    link: `/onboarding/${onboardingId}`,
+    actorUserId,
+  });
+}
+
+// Someone just accepted their invite: if HR already started their onboarding, point them to it
+export async function notifyOnJoin(orgId, employeeId, userId) {
+  const onboarding = await onboardingModel.findLatestForEmployee(orgId, employeeId);
+  if (onboarding?.status === 'in_progress') await notifyJoiner(orgId, userId, onboarding.id);
 }
 
 // ---------- Viewing ----------

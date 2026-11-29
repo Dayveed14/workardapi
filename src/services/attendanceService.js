@@ -305,7 +305,7 @@ export async function clockIn(auth, coords, ip) {
 
   // The owner has nobody above them to review a flag, so theirs is accepted straight away
   if (!passed && auth.role.isOwner) {
-    await attendanceModel.setReview(id, { status: 'approved', note: 'Owner   no review needed', reviewedBy: auth.userId, reviewedAt: now });
+    await attendanceModel.setReview(id, { status: 'approved', note: 'Owner: no review needed', reviewedBy: auth.userId, reviewedAt: now });
   } else if (!passed) {
     await notifyEmployeeOfFlag(auth.orgId, me.id, reasons.join('; ') || 'Clock-in could not be verified', now);
   }
@@ -315,7 +315,7 @@ export async function clockIn(auth, coords, ip) {
     record,
     message: passed
       ? isLate
-        ? 'Clocked in   you are late today'
+        ? 'Clocked in: you are late today'
         : 'Clocked in. Have a great day!'
       : `Clocked in, but flagged for review: ${record.flag_reason}`,
     id,
@@ -468,6 +468,7 @@ export async function getRegister(auth, scope, date) {
       flagged: count('flagged'),
       onLeave: count('on_leave'),
       absent: count('absent'),
+      offDay: count('off_day'), // not one of their working days
     },
   };
 }
@@ -501,7 +502,7 @@ async function notifyEmployeeOfFlag(orgId, employeeId, reason, clockInAt) {
   );
   await notifyEmployees(orgId, [employeeId], {
     type: 'attendance.flagged',
-    title: `Your clock-in was flagged   explain by ${formatDeadline(deadline)}`,
+    title: `Your clock-in was flagged. Explain by ${formatDeadline(deadline)}`,
     body: reason,
     link: '/attendance',
   });
@@ -550,7 +551,7 @@ export async function explain(auth, attendanceId, { response, reason }) {
   const flaggedAndWaiting = record.review_status === 'pending';
   if (flaggedAndWaiting) {
     if (new Date() >= deadlineOf(record)) {
-      throw new AppError(409, `The ${EXPLAIN_HOURS} hours to explain have passed   it is with your manager now`);
+      throw new AppError(409, `The ${EXPLAIN_HOURS} hours to explain have passed: it is with your manager now`);
     }
   } else if (record.is_late && !record.is_flagged) {
     if (response !== 'accept') throw new AppError(422, 'For a late day, just give the reason', { response: 'Choose “That’s right”' });

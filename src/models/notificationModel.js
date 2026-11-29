@@ -52,3 +52,13 @@ export async function deleteOldRead(days = 90, db = pool) {
   const [result] = await db.query('DELETE FROM notifications WHERE read_at IS NOT NULL AND created_at < NOW() - INTERVAL ? DAY', [days]);
   return result.affectedRows;
 }
+
+// Unread notifications in EVERY company this person belongs to → { orgId: count }
+// (the company picker and switcher show "3 new" next to each company)
+export async function unreadByOrganization(userId, db = pool) {
+  const [rows] = await db.query(
+    'SELECT organization_id, COUNT(*) AS unread FROM notifications WHERE user_id = ? AND read_at IS NULL GROUP BY organization_id',
+    [userId]
+  );
+  return Object.fromEntries(rows.map((r) => [Number(r.organization_id), Number(r.unread)]));
+}
