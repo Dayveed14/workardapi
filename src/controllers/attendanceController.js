@@ -62,3 +62,19 @@ export const mySchedule = asyncHandler(async (req, res) => {
 export const saveMySchedule = asyncHandler(async (req, res) => {
   res.json(await attendanceService.saveMySchedule(req.auth, req.body));
 });
+
+// DELETE /api/me/attendance/schedule/request — withdraw my waiting request
+export const cancelMyScheduleRequest = asyncHandler(async (req, res) => {
+  res.json(await attendanceService.cancelMyScheduleRequest(req.auth));
+});
+
+// GET /api/attendance/schedule-requests?status=pending — staff schedule changes waiting for me
+export const scheduleRequests = asyncHandler(async (req, res) => {
+  const status = ['pending', 'approved', 'rejected'].includes(req.query.status) ? req.query.status : 'pending';
+  res.json(await attendanceService.listScheduleRequests(req.auth, req.scope, { status }));
+});
+
+// PATCH /api/attendance/schedule-requests/:id/review   body: { decision: 'approved' | 'rejected', note }
+export const reviewScheduleRequest = asyncHandler(async (req, res) => {
+  res.json(await attendanceService.reviewScheduleRequest(req.auth, req.params.id, req.body));
+});

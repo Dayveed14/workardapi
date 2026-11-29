@@ -12,7 +12,8 @@ router.use(requireAuth);
 
 router.get('/attendance/today', attendanceController.today);
 router.get('/attendance/schedule', attendanceController.mySchedule);
-router.put('/attendance/schedule', attendanceController.saveMySchedule);
+router.put('/attendance/schedule', attendanceController.saveMySchedule); // sent for approval (owner: applies now)
+router.delete('/attendance/schedule/request', attendanceController.cancelMyScheduleRequest);
 router.post('/attendance/clock-in', validate(clockInSchema), attendanceController.clockIn);
 router.post('/attendance/clock-out', attendanceController.clockOut);
 router.get('/attendance', validate(monthQuerySchema, 'query'), attendanceController.myHistory);

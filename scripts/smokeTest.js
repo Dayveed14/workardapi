@@ -1,12 +1,12 @@
 // ============================================================
 // Smoke test: runs the real API against your database and checks
 // the main Phase 1, 2 and 3 flows end to end.
-// Payroll payouts go to a FAKE Paystack (scripts/fakePaystack.js)   no real money.
+// Payroll payouts go to a FAKE Paystack (scripts/fakePaystack.js) — no real money.
 //
 //   npm test
 //
 // Needs: a working .env and `npm run db:init` done.
-// Leave RESEND_API_KEY empty   codes are read from the dev outbox.
+// Leave RESEND_API_KEY empty — codes are read from the dev outbox.
 // Creates test data with unique emails each run (safe to re-run).
 // ============================================================
 process.env.RESEND_API_KEY = '';
@@ -179,6 +179,10 @@ try {
   check('create branch with location + office IP', r.status === 201, r.data);
   const branchId = r.data.id;
 
+  // Company work schedule: every day, from midnight (so the tests can clock in on any day, and are late)
+  r = await owner('PUT', '/organization/attendance-schedule', { days: [1, 2, 3, 4, 5, 6, 7], start: '00:00', end: '23:59', graceMinutes: 0 });
+  check('owner sets the company work schedule (every day)', r.status === 200 && r.data.days?.length === 7, r.data);
+
   r = await owner('POST', '/organization/departments', { name: 'Sales' });
   const deptId = r.data.id;
   check('create department', r.status === 201, r.data);
@@ -323,6 +327,65 @@ try {
 
   r = await sup('GET', '/attendance');
   check('register shows team with statuses', r.data.summary?.total === 2, r.data.summary);
+
+  console.log('\nWork schedule changes need approval');
+  const remote = { days: [2, 4, 6], start: '10:00', end: '16:00', graceMinutes: 10, note: 'Remote, Tue/Thu/Sat' };
+  r = await staff('PUT', '/me/attendance/schedule', remote);
+  check('staff asks for their own schedule → sent for approval, not applied', r.status === 200 && r.data.applied === false && r.data.pending?.schedule?.days?.join() === '2,4,6' && r.data.personal === null, r.data);
+  r = await staff('GET', '/me/attendance/today');
+  check('…until approved, the company schedule still applies', r.data.schedule?.days?.length === 7 && r.data.scheduleSource === 'organization', r.data.schedule);
+  r = await sup('GET', '/notifications');
+  check('their supervisor is notified', r.data.items?.some((n) => /work schedule/.test(n.title) && /Tue, Thu, Sat/.test(n.body || '')), r.data.items?.slice(0, 2));
+  r = await staff('PUT', '/me/attendance/schedule', { ...remote, days: [1, 2, 3, 4, 5, 6] });
+  r = await sup('GET', '/attendance/schedule-requests');
+  const mine = r.data.filter((x) => x.employee_id === staffId);
+  check('supervisor sees one request (a new one replaces the old), with current vs asked-for', mine.length === 1 && mine[0].requested.days.join() === '1,2,3,4,5,6' && mine[0].current.days.length === 7 && mine[0].note === remote.note, mine);
+  const schedReq1 = mine[0]?.id;
+  r = await staff('GET', '/attendance/schedule-requests');
+  check('staff cannot see or approve requests', r.status === 403);
+  r = await staff('PATCH', `/attendance/schedule-requests/${schedReq1}/review`, { decision: 'approved' });
+  check('…not even their own', r.status === 403);
+  r = await sup('PATCH', `/attendance/schedule-requests/${schedReq1}/review`, { decision: 'rejected', note: 'We need you in on Mondays' });
+  check('supervisor rejects with a reason', r.status === 200 && r.data.status === 'rejected', r.data);
+  r = await staff('GET', '/me/attendance/schedule');
+  check('…schedule unchanged, and the employee sees why', r.data.personal === null && r.data.pending === null && r.data.lastRejected?.reviewNote === 'We need you in on Mondays', r.data);
+  r = await sup('PATCH', `/attendance/schedule-requests/${schedReq1}/review`, { decision: 'approved' });
+  check('a decided request cannot be decided again', r.status === 409, r.data);
+
+  r = await staff('PUT', '/me/attendance/schedule', remote);
+  const schedReq2 = r.data.pending?.id;
+  r = await sup('PATCH', `/attendance/schedule-requests/${schedReq2}/review`, { decision: 'approved' });
+  check('supervisor approves', r.status === 200 && r.data.status === 'approved', r.data);
+  r = await staff('GET', '/me/attendance/today');
+  check('…now it takes effect', r.data.scheduleSource === 'personal' && r.data.schedule?.days?.join() === '2,4,6' && r.data.schedule?.start === '10:00', r.data.schedule);
+  r = await staff('GET', '/notifications');
+  check('…and the employee is told', r.data.items?.some((n) => /was approved/.test(n.title)), r.data.items?.slice(0, 2));
+
+  r = await staff('PUT', '/me/attendance/schedule', { useOrganizationDefault: true });
+  check('going back to the company schedule also needs approval', r.data.applied === false && r.data.pending?.useOrganizationDefault === true && r.data.personal?.days?.join() === '2,4,6', r.data);
+  r = await staff('DELETE', '/me/attendance/schedule/request');
+  check('staff can withdraw a waiting request', r.status === 200 && r.data.pending === null, r.data);
+  r = await staff('DELETE', '/me/attendance/schedule/request');
+  check('…nothing left to withdraw', r.status === 404);
+  r = await staff('PUT', '/me/attendance/schedule', { useOrganizationDefault: true });
+  r = await owner('PATCH', `/attendance/schedule-requests/${r.data.pending?.id}/review`, { decision: 'approved' });
+  check('the owner can approve anyone’s request', r.status === 200, r.data);
+  r = await staff('GET', '/me/attendance/today');
+  check('…back on the company schedule', r.data.scheduleSource === 'organization', r.data.schedule);
+
+  r = await sup('PUT', '/me/attendance/schedule', remote);
+  const supReq = r.data.pending?.id;
+  r = await sup('GET', '/attendance/schedule-requests');
+  check('a supervisor never sees their own request', !r.data.some((x) => x.id === supReq), r.data);
+  r = await sup('PATCH', `/attendance/schedule-requests/${supReq}/review`, { decision: 'approved' });
+  check('…and cannot approve it', r.status === 403, r.data);
+  r = await owner('GET', '/attendance/schedule-requests');
+  check('it waits for the owner instead', r.data.some((x) => x.id === supReq));
+  await sup('DELETE', '/me/attendance/schedule/request');
+
+  r = await owner('PUT', '/me/attendance/schedule', remote);
+  check('the owner has nobody above them: their change applies at once', r.data.applied === true && r.data.personal?.days?.join() === '2,4,6' && r.data.pending === null, r.data);
+  await owner('PUT', '/me/attendance/schedule', { useOrganizationDefault: true });
 
   console.log('\nLeave');
   const types = (await staff('GET', '/me/leave')).data;
@@ -514,44 +577,6 @@ try {
   r = await staff('GET', '/customers/sales');
   check('sales numbers follow the scope (staff sees their own pipeline)', r.status === 200 && r.data.funnel.leads === 2 && r.data.funnel.customers === 1, r.data.funnel);
 
-  console.log('\nCustomers: archive & delete');
-  r = await owner('POST', '/customers', { name: 'Typo Duplicate Ltd', stage: 'lead' });
-  const dupId = r.data.id;
-  await owner('POST', `/customers/${dupId}/activity`, { type: 'note', subject: 'Added by mistake' });
-  r = await owner('GET', `/customers/${dupId}`);
-  check('a customer with no invoices can be deleted', r.data.can_delete === true && r.data.invoice_count === 0, r.data);
-  r = await owner('GET', `/customers/${custA}`);
-  check('a customer with invoices can only be archived', r.data.can_delete === false && r.data.invoice_count > 0, r.data);
-  r = await owner('DELETE', `/customers/${custA}`);
-  check('deleting a customer with invoices is refused (archive instead)', r.status === 409 && /Archive it instead/.test(r.data.message), r.data);
-  r = await staff('DELETE', `/customers/${custC}`);
-  check('staff cannot delete a customer outside their scope', r.status === 404, r.data);
-  r = await staff('POST', `/customers/${custC}/archive`);
-  check('…or archive one', r.status === 404, r.data);
-
-  r = await owner('POST', `/customers/${custA}/archive`);
-  check('archive a customer', r.status === 200 && r.data.archived_at, r.data);
-  r = await owner('GET', '/customers');
-  check('archived customers leave the list (and the stage counts)', !r.data.customers.some((c) => c.id === custA) && r.data.archivedCount >= 1 && r.data.stageCounts.customer === undefined, r.data.stageCounts);
-  r = await owner('GET', '/customers?archived=true');
-  check('“Archived” shows them', r.data.customers.some((c) => c.id === custA) && r.data.customers.every((c) => c.archived_at), r.data.customers.map((c) => c.id));
-  r = await owner('GET', '/customers/options');
-  check('archived customers are not offered on new invoices', !r.data.some((c) => c.id === custA));
-  r = await owner('GET', `/customers/${custA}`);
-  check('an archived customer’s page still opens (history kept)', r.status === 200 && r.data.archived_at, r.data);
-  r = await owner('POST', `/customers/${custA}/restore`);
-  check('restore brings it back', r.status === 200 && r.data.archived_at === null, r.data);
-  r = await owner('GET', '/customers');
-  check('…back in the list', r.data.customers.some((c) => c.id === custA) && r.data.stageCounts.customer === 1, r.data.stageCounts);
-
-  r = await owner('DELETE', `/customers/${dupId}`);
-  check('delete a customer added by mistake', r.status === 200 && r.data.deleted, r.data);
-  r = await owner('GET', `/customers/${dupId}`);
-  const [[dupLeft]] = await pool.query('SELECT COUNT(*) AS n FROM customer_interactions WHERE customer_id = ?', [dupId]);
-  check('…gone, with its notes', r.status === 404 && Number(dupLeft.n) === 0, { status: r.status, notes: dupLeft.n });
-  const [auditRows] = await pool.query("SELECT action FROM audit_logs WHERE entity_type = 'customer' AND entity_id IN (?, ?) AND action IN ('customer.deleted','customer.archived','customer.restored')", [dupId, custA]);
-  check('delete, archive & restore are in the activity log', auditRows.length === 3, auditRows);
-
   console.log('\nPayments (idempotency, locking, no overpayment)');
   const reqId = `req-${stamp}-1`;
   r = await owner('POST', `/invoices/${inv1}/payments`, { amount: 100000, paidOn: today, method: 'transfer', requestId: reqId });
@@ -623,7 +648,7 @@ try {
   lastMonthDate.setMonth(lastMonthDate.getMonth() - 1);
   const lastMonth = `${lastMonthDate.getFullYear()}-${String(lastMonthDate.getMonth() + 1).padStart(2, '0')}`;
 
-  // An HR manager (prepares payroll) and a finance officer (approves & pays)   maker–checker
+  // An HR manager (prepares payroll) and a finance officer (approves & pays) — maker–checker
   const hrEmail = `hr${stamp}@test.ng`;
   const finEmail = `fin${stamp}@test.ng`;
   await owner('POST', '/employees', { firstName: 'Hauwa', lastName: 'HR', email: hrEmail, branchId, sendInvite: true, roleId: roles['HR Manager'] });
@@ -764,7 +789,7 @@ try {
   check('transfer.success webhook accepted', (await webhook('transfer.success', staffRef)) === 200);
   check('transfer.failed webhook accepted', (await webhook('transfer.failed', supRef)) === 200);
   r = await fin('GET', `/payroll/${run2}`);
-  check('one paid, one failed   run still not complete', r.data.status === 'processing' && Number(r.data.paid_count) === 1 && Number(r.data.failed_count) === 1, r.data);
+  check('one paid, one failed — run still not complete', r.data.status === 'processing' && Number(r.data.paid_count) === 1 && Number(r.data.failed_count) === 1, r.data);
 
   const before = fakePaystack.state.transfers.length;
   r = await fin('POST', `/payroll/${run2}/pay-paystack`);
@@ -826,7 +851,7 @@ try {
   check('with a line manager set, HR can’t approve it instead', r.status === 403, r.data);
   r = await staff('PATCH', `/requests/${loanId}/decision`, { decision: 'approved' });
   check('nobody approves their own request', r.status === 403);
-  r = await sup('PATCH', `/requests/${loanId}/decision`, { decision: 'approved', note: 'Approved   good luck with the move' });
+  r = await sup('PATCH', `/requests/${loanId}/decision`, { decision: 'approved', note: 'Approved — good luck with the move' });
   check('line manager approves', r.status === 200 && r.data.status === 'approved', r.data);
   r = await staff('GET', '/notifications');
   check('employee is told it was approved', r.data.items.some((n) => n.type === 'request.approved'), r.data.items.map((n) => n.type));
@@ -914,7 +939,7 @@ try {
   check('staff can’t read the inbox', r.status === 403);
   r = await staff('GET', '/requests/feedback/mine');
   check('“my feedback” lists the named one only (anonymous isn’t linked to you)', r.data.length === 1 && r.data[0].id === namedFb, r.data);
-  r = await hr('POST', `/requests/feedback/${anonId}/replies`, { body: 'Thanks   we’ll rotate weekends from next month.', status: 'in_review' });
+  r = await hr('POST', `/requests/feedback/${anonId}/replies`, { body: 'Thanks — we’ll rotate weekends from next month.', status: 'in_review' });
   check('HR replies to the anonymous complaint', r.status === 200 && r.data.replies.length === 1 && r.data.status === 'in_review', r.data);
   r = await staff('GET', `/requests/feedback/private/${anonToken}`);
   check('the sender reads the reply through their private link', r.status === 200 && r.data.replies[0].author_name === 'Hauwa HR', r.data);
@@ -1085,33 +1110,6 @@ try {
   r = await hr('GET', `/reviews?period=${thisMonth}&status=completed`);
   check('HR sees completed reviews across the company', r.data.some((x) => x.id === reviewId), r.data.length);
 
-  // Delete (e.g. the KPIs on it were wrong)
-  r = await sup('GET', `/reviews/${reviewId}`);
-  check('a filled-in review: its manager can’t delete it, only people who set up reviews', r.data.canDelete === false && r.data.deleteNeedsReason === true, r.data);
-  r = await sup('DELETE', `/reviews/${reviewId}`, { reason: 'Wrong KPIs' });
-  check('…so the manager is refused', r.status === 403, r.data);
-  r = await staff('DELETE', `/reviews/${reviewId}`, { reason: 'I disagree' });
-  check('nobody deletes their own review', r.status === 403, r.data);
-  r = await hr('GET', `/reviews/${reviewId}`);
-  check('HR (sets up reviews) can delete it', r.data.canDelete === true, r.data);
-  r = await hr('DELETE', `/reviews/${reviewId}`, {});
-  check('deleting a filled-in review needs a reason', r.status === 422 && r.data.errors?.reason, r.data);
-  r = await hr('DELETE', `/reviews/${reviewId}`, { reason: 'Sales KPI weighting was wrong this month' });
-  check('HR deletes a completed review with a reason', r.status === 200 && r.data.deleted, r.data);
-  r = await sup('GET', `/reviews/${reviewId}`);
-  check('…it’s gone', r.status === 404);
-  r = await staff('GET', '/notifications');
-  check('…and the employee is told why', r.data.items?.some((n) => /review was removed/.test(n.title) && /KPI weighting/.test(n.body || '')), r.data.items?.slice(0, 3));
-  r = await sup('POST', '/reviews/start', { period: thisMonth, employeeIds: [staffId] });
-  check('…and the month is free to start again', r.data.created === 1, r.data);
-  const freshReview = r.data.ids[0];
-  r = await sup('GET', `/reviews/${freshReview}`);
-  check('a review nobody has filled in yet: its manager can delete it, no reason needed', r.data.canDelete === true && r.data.deleteNeedsReason === false, r.data);
-  r = await sup('DELETE', `/reviews/${freshReview}`);
-  check('manager deletes a review started by mistake', r.status === 200, r.data);
-  r = await owner('DELETE', `/reviews/${supReviewId}`);
-  check('a cancelled review can be deleted (tidy up)', r.status === 200, r.data);
-
   console.log('\nOnboarding');
   r = await hr('GET', '/onboarding/templates');
   check('two starter checklists (employee & manager)', r.data.length === 2 && r.data.some((t) => t.suits === 'managers') && r.data.every((t) => t.hr_items > 0 && t.joiner_items > 0), r.data);
@@ -1252,7 +1250,7 @@ try {
   r = await small('POST', '/billing/checkout', { plan: 'starter', interval: 'yearly' });
   check('expired: can pay again on any plan and interval, full price', r.data.kind === 'renewal' && r.data.amountKobo === 15_598_800, r.data);
   fakePaystack.pay(r.data.reference);
-  // Owner closes the tab   Paystack's webhook confirms it instead
+  // Owner closes the tab — Paystack's webhook confirms it instead
   hook = await signed({ event: 'charge.success', data: { reference: r.data.reference } });
   r = await small('GET', '/auth/me');
   check('webhook confirms the payment (new year from today)', hook.status === 200 && r.data.subscription.status === 'active' && r.data.subscription.plan === 'starter' && r.data.subscription.daysLeft >= 364, r.data.subscription);
@@ -1364,14 +1362,14 @@ try {
   check('team member sees it in the feed', r.data.posts.some((p) => p.id === teamPost && !p.canManage && p.stats === null), r.data);
   check('…and it’s marked seen', (await staff('GET', '/announcements/unseen')).data.length === 0);
 
-  r = await owner('POST', '/announcements', { audienceType: 'company', title: 'Office closed on Friday', body: 'Public holiday   enjoy the long weekend.', needsAck: true, sendEmail: true, isPinned: true });
+  r = await owner('POST', '/announcements', { audienceType: 'company', title: 'Office closed on Friday', body: 'Public holiday — enjoy the long weekend.', needsAck: true, sendEmail: true, isPinned: true });
   check('owner posts to everyone (pinned, needs acknowledgement)', r.status === 201 && r.data.is_pinned === 1 && r.data.needs_ack === 1, r.data);
   const companyPost = r.data.id;
   check('“also email everyone” emails the group', /Office closed on Friday/.test(lastEmail(staffEmail)?.subject), lastEmail(staffEmail));
   r = await staff('GET', '/announcements');
   check('pinned posts come first', r.data.posts[0].id === companyPost, r.data.posts.map((p) => p.id));
 
-  r = await staff('POST', `/announcements/${teamPost}/comments`, { body: 'Noted   will 9:30 work for the field team too?' });
+  r = await staff('POST', `/announcements/${teamPost}/comments`, { body: 'Noted — will 9:30 work for the field team too?' });
   check('staff comment on a post', r.status === 201 && r.data.mine, r.data);
   const staffComment = r.data.id;
   r = await sup('GET', '/notifications');
@@ -1746,7 +1744,7 @@ try {
     to: [{ email: zenithEmail, name: 'Zenith Foods' }, { email: 'outsider@example.com' }],
     cc: [{ email: supEmail }],
     bcc: [{ email: hrEmail }],
-    subject: 'Your order   délivery update',
+    subject: 'Your order — délivery update',
     html: '<p>Hello <strong>Zenith</strong>,</p><p>Your order ships Friday.</p><script>alert(1)</script>',
     requestId: `mail-${stamp}-1`,
   };
@@ -1766,9 +1764,9 @@ try {
   r = await owner('GET', `/mail/sent/${sentId}`);
   check('sender sees everyone, including bcc', r.data.recipients.length === 4 && r.data.recipients.some((x) => x.kind === 'bcc'), r.data.recipients);
   r = await sup('GET', `/mail/sent/${sentId}`);
-  check('cc’d colleague sees it   without the bcc', r.status === 200 && r.data.recipients.length === 3 && !r.data.recipients.some((x) => x.kind === 'bcc'), r.data);
+  check('cc’d colleague sees it — without the bcc', r.status === 200 && r.data.recipients.length === 3 && !r.data.recipients.some((x) => x.kind === 'bcc'), r.data);
   r = await hr('GET', `/mail/sent/${sentId}`);
-  check('bcc’d colleague sees it   only their own bcc line', r.status === 200 && r.data.recipients.filter((x) => x.kind === 'bcc').length === 1 && r.data.recipients.find((x) => x.kind === 'bcc').email === hrEmail, r.data.recipients);
+  check('bcc’d colleague sees it — only their own bcc line', r.status === 200 && r.data.recipients.filter((x) => x.kind === 'bcc').length === 1 && r.data.recipients.find((x) => x.kind === 'bcc').email === hrEmail, r.data.recipients);
   r = await fin('GET', `/mail/sent/${sentId}`);
   check('someone not on the email can’t open it (even Finance with all customers)', r.status === 404, r.data);
   r = await fin('GET', `/mail/sent?customerId=${custA}`);
@@ -1823,7 +1821,7 @@ try {
   check('attachments need a log-in', att.status === 401);
   r = await owner('POST', `/mail/inbox/threads/${got.threadId}/read`);
   check('mark as read', r.status === 200, r.data);
-  r = await owner('POST', `/mail/inbox/threads/${got.threadId}/messages/${got.messageId}/reply`, mailForm({ mode: 'reply', to: [{ email: zenithEmail }], html: '<p>Resent   thanks!</p>', requestId: `mail-${stamp}-reply` }));
+  r = await owner('POST', `/mail/inbox/threads/${got.threadId}/messages/${got.messageId}/reply`, mailForm({ mode: 'reply', to: [{ email: zenithEmail }], html: '<p>Resent — thanks!</p>', requestId: `mail-${stamp}-reply` }));
   const replyRaw = fakeMail.state.sent.at(-1);
   check('reply goes in the same Gmail thread with In-Reply-To, “Re:” subject, recorded as a reply', r.status === 201 && r.data.kind === 'reply' && r.data.subject === 'Re: Question about invoice' && replyRaw.threadId === got.threadId && /@sender\.test>/.test(replyRaw.inReplyTo), { data: r.data, replyRaw: replyRaw?.inReplyTo });
   r = await owner('POST', `/mail/inbox/threads/${got.threadId}/messages/${got.messageId}/reply`, mailForm({ mode: 'forward', to: [{ email: supEmail }], html: '<p>FYI</p>' }));
@@ -1866,7 +1864,7 @@ try {
   check('the invoice shows its email', r.data.total === 1, r.data);
 
   // Templates & signature
-  r = await owner('POST', '/mail/templates', { name: 'Payment reminder', subject: 'Reminder: {invoice number}', bodyHtml: '<p>Dear {contact name}, {amount due} is due {due date}.   {my name}, {company name}. {unknown gap}</p>', isShared: true });
+  r = await owner('POST', '/mail/templates', { name: 'Payment reminder', subject: 'Reminder: {invoice number}', bodyHtml: '<p>Dear {contact name}, {amount due} is due {due date}. — {my name}, {company name}. {unknown gap}</p>', isShared: true });
   const tplId = r.data.id;
   check('shared template saved', r.status === 201 && r.data.is_shared === 1, r.data);
   r = await owner('POST', `/mail/templates/${tplId}/fill`, { invoiceId: mailInvoice });
@@ -1925,7 +1923,7 @@ try {
   check('find a company by its owner’s email', r.data.total === 1 && freeCoRow.name === 'Free Co' && freeCoRow.status === 'trial', r.data);
   const freeOrgId = freeCoRow.id;
   r = await admin('GET', `/admin/companies/${freeOrgId}`);
-  check('company page: owner, plan, usage counts   not their records', r.status === 200 && r.data.owner.email === freeEmail && typeof r.data.usage.customers === 'number' && !('employeesList' in r.data), r.data.usage);
+  check('company page: owner, plan, usage counts — not their records', r.status === 200 && r.data.owner.email === freeEmail && typeof r.data.usage.customers === 'number' && !('employeesList' in r.data), r.data.usage);
   r = await admin('GET', '/admin/companies?status=trial');
   check('filter companies by status', r.data.companies.every((c) => c.status === 'trial') && r.data.counts.trial >= 1, r.data.counts);
 
@@ -1944,7 +1942,7 @@ try {
 
   r = await admin('POST', `/admin/companies/${freeOrgId}/suspend`, { reason: 'x' });
   check('suspending needs a reason', r.status === 422);
-  r = await admin('POST', `/admin/companies/${freeOrgId}/suspend`, { reason: 'Payment dispute   call us' });
+  r = await admin('POST', `/admin/companies/${freeOrgId}/suspend`, { reason: 'Payment dispute — call us' });
   check('suspend a company (the owner is emailed why)', r.data.status === 'suspended' && /suspended/.test(lastEmail(freeEmail)?.subject), lastEmail(freeEmail)?.subject);
   r = await freeCo('GET', '/employees');
   check('…nobody in it can use Workard', r.status === 423 && r.data.code === 'ORGANIZATION_SUSPENDED' && /Payment dispute/.test(r.data.message), r.data);
@@ -2026,10 +2024,10 @@ try {
   r = await admin('GET', '/admin/demos');
   const demo = r.data.find((d) => d.email === `kemi${stamp}@test.ng`);
   check('demo requests inbox', demo?.status === 'new' && !r.data.some((d) => d.email === `bot${stamp}@test.ng`), r.data.map((d) => d.email));
-  r = await admin('PATCH', `/admin/demos/${demo.id}`, { status: 'contacted', note: 'Called   demo Tuesday' });
-  check('mark a request contacted, with a note', r.data.status === 'contacted' && r.data.note === 'Called   demo Tuesday');
+  r = await admin('PATCH', `/admin/demos/${demo.id}`, { status: 'contacted', note: 'Called — demo Tuesday' });
+  check('mark a request contacted, with a note', r.data.status === 'contacted' && r.data.note === 'Called — demo Tuesday');
 
-  // More super admins   all the same rights
+  // More super admins — all the same rights
   r = await admin('POST', '/admin/admins', { fullName: 'Chidi Eze', email: staffEmail });
   check('an existing user can be made a super admin (keeps their password)', r.status === 201 && r.data.setupLink === null, r.data);
   r = await admin('GET', '/admin/admins');

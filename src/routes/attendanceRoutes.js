@@ -13,4 +13,8 @@ router.get('/monthly', requirePermission('attendance.view'), validate(monthQuery
 router.get('/flagged', requirePermission('attendance.review'), attendanceController.flagged);
 router.patch('/:id/review', requirePermission('attendance.review'), validate(reviewSchema), attendanceController.review);
 
+// Staff work-schedule changes waiting for approval (supervisor / HR / owner)
+router.get('/schedule-requests', requirePermission('attendance.review'), attendanceController.scheduleRequests);
+router.patch('/schedule-requests/:id/review', requirePermission('attendance.review'), validate(reviewSchema), attendanceController.reviewScheduleRequest);
+
 export default router;
