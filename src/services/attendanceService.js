@@ -1,4 +1,5 @@
 import * as attendanceModel from '../models/attendanceModel.js';
+import * as attendanceScheduleModel from '../models/attendanceScheduleModel.js';
 import * as branchModel from '../models/branchModel.js';
 import * as auditModel from '../models/auditModel.js';
 import { getEmployeeOrFail } from './accessService.js';
@@ -70,14 +71,78 @@ async function getBranchFor(auth, employee) {
   return branchModel.findById(auth.orgId, employee.branchId);
 }
 
+// Schedule days use ISO weekdays: Monday=1 ... Sunday=7.
+const DEFAULT_WORK_SCHEDULE = { days: [1, 2, 3, 4, 5], start: '08:00', end: '17:00', graceMinutes: 15 };
+// Checks a work schedule from the form and returns a clean copy.
+// Times are "HH:MM" (24-hour). Some browsers send "HH:MM:SS" — the seconds are dropped.
+const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
+function cleanTime(value) {
+  return typeof value === 'string' ? value.slice(0, 5) : '';
+}
+function validateSchedule(schedule) {
+  if (!schedule || !Array.isArray(schedule.days)) throw new AppError(422, 'Choose your working days');
+  const days = [...new Set(schedule.days.map(Number))].sort((a, b) => a - b);
+  if (!days.length) throw new AppError(422, 'Select at least one working day');
+  if (days.some((d) => !Number.isInteger(d) || d < 1 || d > 7)) throw new AppError(422, 'Choose valid working days');
+
+  const start = cleanTime(schedule.start);
+  const end = cleanTime(schedule.end);
+  if (!TIME.test(start)) throw new AppError(422, 'Enter a valid start time');
+  if (!TIME.test(end)) throw new AppError(422, 'Enter a valid end time');
+  if (start === end) throw new AppError(422, 'Start and end time cannot be the same');
+
+  const graceMinutes = Number(schedule.graceMinutes ?? 0);
+  if (!Number.isInteger(graceMinutes) || graceMinutes < 0 || graceMinutes > 240) {
+    throw new AppError(422, 'Late grace period must be between 0 and 240 minutes');
+  }
+  return { days, start, end, graceMinutes };
+}
+export async function getOrganizationSchedule(auth) {
+  return (await attendanceScheduleModel.getOrganization(auth.orgId)) || DEFAULT_WORK_SCHEDULE;
+}
+export async function saveOrganizationSchedule(auth, input) {
+  const schedule = validateSchedule(input);
+  await attendanceScheduleModel.setOrganization(auth.orgId, schedule);
+  await auditModel.log({ orgId: auth.orgId, userId: auth.userId, action: 'attendance.schedule.updated', details: 'Organisation default work schedule updated' });
+  return schedule;
+}
+export async function getMySchedule(auth) {
+  const me = requireEmployee(auth);
+  const [personal, organization] = await Promise.all([
+    attendanceScheduleModel.getEmployee(me.id), attendanceScheduleModel.getOrganization(auth.orgId),
+  ]);
+  return { personal, effective: personal || organization || DEFAULT_WORK_SCHEDULE, organization: organization || DEFAULT_WORK_SCHEDULE };
+}
+export async function saveMySchedule(auth, input) {
+  const me = requireEmployee(auth);
+  const schedule = input?.useOrganizationDefault ? null : validateSchedule(input);
+  await attendanceScheduleModel.setEmployee(auth.orgId, me.id, schedule);
+  return getMySchedule(auth);
+}
+function scheduleForDate(schedule, date) {
+  const day = new Date(`${String(date).slice(0,10)}T12:00:00`).getDay() || 7;
+  return schedule.days.includes(day);
+}
+
+// "Mon, Tue, Wed" — for messages
+const DAY_NAMES = ['', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+const dayList = (schedule) => schedule.days.map((d) => DAY_NAMES[d]).join(', ');
+
 // ---------- My day ----------
 export async function getToday(auth) {
   const me = requireEmployee(auth);
   const branch = await getBranchFor(auth, me);
-  const record = await attendanceModel.findForDay(me.id, toDateString());
+  const [personalSchedule, organizationSchedule] = await Promise.all([attendanceScheduleModel.getEmployee(me.id), attendanceScheduleModel.getOrganization(auth.orgId)]);
+  const schedule = personalSchedule || organizationSchedule || DEFAULT_WORK_SCHEDULE;
+  const today = toDateString();
+  const record = await attendanceModel.findForDay(me.id, today);
   const since = new Date(Date.now() - EXPLAIN_HOURS * 3600 * 1000);
   return {
     record,
+    schedule,
+    scheduleSource: personalSchedule ? 'personal' : 'organization',
+    // Is today one of this person's working days? (their own schedule first, then the company's)
+    workingToday: scheduleForDate(schedule, today),
     // Flagged clock-ins (today's or yesterday's) the employee still needs to explain
     toExplain: (await explanationModel.listAwaitingFor(me.id, since)).map((r) => ({ ...r, explain_deadline: deadlineOf(r) })),
     branch: branch
@@ -99,6 +164,12 @@ export async function clockIn(auth, coords, ip) {
 
   if (await attendanceModel.findForDay(me.id, workDate)) throw new AppError(409, 'You have already clocked in today');
 
+  const [personalSchedule, organizationSchedule] = await Promise.all([attendanceScheduleModel.getEmployee(me.id), attendanceScheduleModel.getOrganization(auth.orgId)]);
+  const schedule = personalSchedule || organizationSchedule || DEFAULT_WORK_SCHEDULE;
+  // You only clock in on your working days — your own schedule if you set one, the company's otherwise
+  if (!scheduleForDate(schedule, workDate)) {
+    throw new AppError(409, `Today isn't one of your working days (${dayList(schedule)}). To work today, add it to your work schedule first.`);
+  }
   const branch = await getBranchFor(auth, me);
   let location = { ok: null, distance: null };
   let wifi = { ok: null };
@@ -109,8 +180,8 @@ export async function clockIn(auth, coords, ip) {
     location = checkLocation(branch, coords);
     wifi = checkWifi(branch, ip);
     passed = passesPolicy(branch.clock_in_policy, location.ok, wifi.ok);
-    isLate = now > addMinutes(timeOnDate(branch.work_start, now), Number(branch.grace_minutes));
   }
+  isLate = now > addMinutes(timeOnDate(schedule.start, now), Number(schedule.graceMinutes));
 
   const reasons = [location.reason, wifi.reason].filter(Boolean);
   const id = await attendanceModel.createClockIn({
@@ -180,15 +251,18 @@ async function historyFor(orgId, employeeId, monthArg) {
   const { from } = monthRange(prev);
   const { to } = monthRange(month);
 
-  const [employee, records, leaves, holidays] = await Promise.all([
+  const [employee, records, leaves, holidays, personalSchedule, organizationSchedule] = await Promise.all([
     employeeModel.findById(orgId, employeeId),
     attendanceModel.listForEmployee(employeeId, from, to),
     leaveModel.listApprovedInRange(employeeId, from, to),
     holidayModel.datesInRange(orgId, from, to),
+    attendanceScheduleModel.getEmployee(employeeId),
+    attendanceScheduleModel.getOrganization(orgId),
   ]);
+  const schedule = personalSchedule || organizationSchedule || DEFAULT_WORK_SCHEDULE;
   const today = toDateString();
   const adherenceFor = (mth) =>
-    monthAdherence({ month: mth, today, startDate: employee?.start_date, records, leaves, holidays });
+    monthAdherence({ month: mth, today, startDate: employee?.start_date, records, leaves, holidays, schedule });
 
   const monthRecords = records.filter((r) => r.work_date.startsWith(month));
   const summary = {
@@ -213,11 +287,13 @@ export async function getMonthly(auth, scope, monthArg) {
   const { to } = monthRange(month);
   const today = toDateString();
 
-  const [{ rows: people }, records, leaves, holidays] = await Promise.all([
+  const [{ rows: people }, records, leaves, holidays, personalSchedules, organizationSchedule] = await Promise.all([
     employeeModel.list(auth.orgId, scopeCondition(scope, auth.employee), { status: 'active', limit: 2000, offset: 0 }),
     attendanceModel.listForOrgRange(auth.orgId, from, to),
     leaveModel.listApprovedForOrgRange(auth.orgId, from, to),
     holidayModel.datesInRange(auth.orgId, from, to),
+    attendanceScheduleModel.listEmployees(auth.orgId),
+    attendanceScheduleModel.getOrganization(auth.orgId),
   ]);
 
   const group = (rows) => {
@@ -227,9 +303,11 @@ export async function getMonthly(auth, scope, monthArg) {
   };
   const recordsBy = group(records);
   const leavesBy = group(leaves);
+  const schedulesByEmployee = new Map(personalSchedules.map(x => [Number(x.employeeId), x.schedule]));
+  const defaultSchedule = organizationSchedule || DEFAULT_WORK_SCHEDULE;
 
   const rows = people.map((p) => {
-    const input = { today, startDate: p.start_date, records: recordsBy.get(p.id) || [], leaves: leavesBy.get(p.id) || [], holidays };
+    const input = { today, startDate: p.start_date, records: recordsBy.get(p.id) || [], leaves: leavesBy.get(p.id) || [], holidays, schedule: schedulesByEmployee.get(Number(p.id)) || defaultSchedule };
     const current = monthAdherence({ ...input, month });
     return {
       employeeId: p.id,
@@ -261,12 +339,20 @@ export async function getRegister(auth, scope, date) {
   const rows = await attendanceModel.register(auth.orgId, workDate, scopeCondition(scope, auth.employee));
   const today = toDateString();
 
+  const [organizationSchedule, personalSchedules] = await Promise.all([
+    attendanceScheduleModel.getOrganization(auth.orgId),
+    attendanceScheduleModel.listEmployees(auth.orgId),
+  ]);
+  const scheduleMap = new Map(personalSchedules.map(x => [Number(x.employeeId), x.schedule]));
+  const defaultSchedule = organizationSchedule || DEFAULT_WORK_SCHEDULE;
   const register = rows.map((r) => {
+    const schedule = scheduleMap.get(Number(r.employee_id)) || defaultSchedule;
     let status = 'absent';
     if (r.attendance_id) status = r.review_status === 'pending' ? 'flagged' : r.is_late ? 'late' : 'present';
     else if (r.leave_type) status = 'on_leave';
     else if (workDate > today) status = 'upcoming';
-    return { ...r, status };
+    else if (!scheduleForDate(schedule, workDate)) status = 'off_day';
+    return { ...r, status, schedule, schedule_source: scheduleMap.has(Number(r.employee_id)) ? 'personal' : 'organization' };
   });
 
   const count = (s) => register.filter((r) => r.status === s).length;

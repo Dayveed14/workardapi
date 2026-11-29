@@ -11,6 +11,8 @@ const router = Router();
 router.use(requireAuth);
 
 router.get('/attendance/today', attendanceController.today);
+router.get('/attendance/schedule', attendanceController.mySchedule);
+router.put('/attendance/schedule', attendanceController.saveMySchedule);
 router.post('/attendance/clock-in', validate(clockInSchema), attendanceController.clockIn);
 router.post('/attendance/clock-out', attendanceController.clockOut);
 router.get('/attendance', validate(monthQuerySchema, 'query'), attendanceController.myHistory);

@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { requireAuth, requirePermission } from '../middleware/auth.js';
 import { validate } from '../middleware/validate.js';
 import * as orgController from '../controllers/organizationController.js';
+import * as attendanceController from '../controllers/attendanceController.js';
 import {
   organizationSchema,
   branchSchema,
@@ -24,6 +25,8 @@ router.get('/structure', orgController.structure);
 router.get('/my-ip', orgController.myIp);
 
 router.patch('/', manage, validate(organizationSchema), orgController.updateOrganization);
+router.get('/attendance-schedule', attendanceController.organizationSchedule);
+router.put('/attendance-schedule', manage, attendanceController.saveOrganizationSchedule);
 
 router.post('/branches', manage, validate(branchSchema), orgController.createBranch);
 router.put('/branches/:id', manage, validate(branchSchema), orgController.updateBranch);

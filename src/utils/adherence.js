@@ -14,7 +14,7 @@ import { addDays, parseDate, toDateString } from './dates.js';
 //
 //   adherence = onTime ÷ (onTime + late + absent)      ← the "expected" days
 // ============================================================
-export function monthAdherence({ month, today, startDate, records, leaves, holidays }) {
+export function monthAdherence({ month, today, startDate, records, leaves, holidays, schedule }) {
   const [y, m] = month.split('-').map(Number);
   const monthStart = toDateString(new Date(y, m - 1, 1));
   const monthEnd = toDateString(new Date(y, m, 0));
@@ -27,8 +27,9 @@ export function monthAdherence({ month, today, startDate, records, leaves, holid
 
   const result = { month, upTo: to, onTime: 0, late: 0, absent: 0, onLeave: 0, holidays: 0, flagged: 0 };
   for (let date = from; date <= to; date = addDays(date, 1)) {
-    const weekday = parseDate(date).getDay();
-    if (weekday === 0 || weekday === 6) continue;
+    const weekday = parseDate(date).getDay() || 7;
+    const workingDays = schedule?.days || [1, 2, 3, 4, 5];
+    if (!workingDays.includes(weekday)) continue;
     if (holidaySet.has(date)) {
       result.holidays += 1;
       continue;

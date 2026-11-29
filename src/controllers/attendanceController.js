@@ -48,3 +48,17 @@ export const monthly = asyncHandler(async (req, res) => {
 export const explain = asyncHandler(async (req, res) => {
   res.json(await attendanceService.explain(req.auth, req.params.id, req.body));
 });
+
+// Organisation default schedule (managers) and personal schedule (employee self-service)
+export const organizationSchedule = asyncHandler(async (req, res) => {
+  res.json(await attendanceService.getOrganizationSchedule(req.auth));
+});
+export const saveOrganizationSchedule = asyncHandler(async (req, res) => {
+  res.json(await attendanceService.saveOrganizationSchedule(req.auth, req.body));
+});
+export const mySchedule = asyncHandler(async (req, res) => {
+  res.json(await attendanceService.getMySchedule(req.auth));
+});
+export const saveMySchedule = asyncHandler(async (req, res) => {
+  res.json(await attendanceService.saveMySchedule(req.auth, req.body));
+});
