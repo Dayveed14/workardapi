@@ -4,6 +4,7 @@ import { validate } from '../middleware/validate.js';
 import { uploadDocument } from '../middleware/upload.js';
 import * as taskController from '../controllers/taskController.js';
 import {
+  remindSchema,
   createTaskSchema,
   updateTaskSchema,
   statusSchema,
@@ -38,6 +39,7 @@ router.patch('/:id/status', validate(statusSchema), taskController.setStatus);
 router.delete('/:id', taskController.remove);
 router.post('/:id/checklist', validate(checklistItemSchema), taskController.addChecklistItem);
 router.post('/:id/comments', validate(commentSchema), taskController.addComment);
+router.post('/:id/remind', validate(remindSchema), taskController.remind); // overdue: once a day, bell only
 router.post('/:id/attachments', uploadDocument, taskController.addAttachment);
 
 export default router;

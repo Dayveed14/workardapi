@@ -115,6 +115,60 @@ async function notifyAssignees(auth, task, employeeIds) {
   }
 }
 
+// ---------- Overdue reminders ----------
+// The person who set the task, anyone above someone on it (line manager, team supervisors),
+// and owners can remind the people on an overdue task. Once a day per task, bell only.
+const isOverdue = (task, today = toDateString()) =>
+  ['todo', 'in_progress'].includes(task.status) && task.due_date && String(task.due_date).slice(0, 10) < today;
+
+// Who this person may remind: everyone below them in the reporting line (owners: anyone)
+async function remindableIds(auth) {
+  if (auth.role?.isOwner) return null; // null = everyone
+  if (!auth.employee) return new Set();
+  return new Set([...(await employeeModel.reportsUnder(auth.orgId, auth.employee.id))].map(Number));
+}
+
+function mayRemind(auth, task, below) {
+  if (!isOverdue(task)) return false;
+  const others = (task.assignees || []).filter((a) => a.id !== me(auth));
+  if (!others.length) return false; // nobody to remind but yourself
+  if (below === null || task.created_by === auth.userId) return true;
+  return others.some((a) => below.has(Number(a.id)));
+}
+
+// What the screen needs: can I press the button, and was a reminder already sent today?
+function reminderInfo(auth, task, below, today = toDateString()) {
+  const sentToday = String(task.reminded_on || '').slice(0, 10) === today;
+  return { canRemind: mayRemind(auth, task, below), remindedToday: sentToday, remindedByName: sentToday ? task.reminded_by_name || null : null };
+}
+
+export async function remind(auth, id, { note } = {}) {
+  const task = await getVisibleTask(auth, id);
+  const today = toDateString();
+  if (!isOverdue(task, today)) throw new AppError(422, 'You can only send a reminder for an overdue task');
+  if (!mayRemind(auth, task, await remindableIds(auth))) {
+    throw new AppError(403, 'Only the person who set this task, the managers above the people on it, or an owner can send a reminder');
+  }
+  if (!(await taskModel.claimReminder(task.id, today, auth.userId))) {
+    throw new AppError(409, 'A reminder was already sent for this task today. You can send another tomorrow.');
+  }
+  const days = Math.round((new Date(`${today}T12:00:00`) - new Date(`${String(task.due_date).slice(0, 10)}T12:00:00`)) / 86400000);
+  const late = `${days} day${days === 1 ? '' : 's'} overdue`;
+  const text = note?.trim();
+  // A line in the comments, so there's a record of who was reminded and when
+  await taskModel.addComment(task.id, auth.userId, `Sent a reminder: this task is ${late}.${text ? `\n${text}` : ''}`);
+  const people = task.assignees.filter((a) => a.id !== me(auth)).map((a) => a.id);
+  await notifyEmployees(auth.orgId, people, {
+    type: 'task.reminder',
+    title: `${auth.userName} reminded you: “${task.title}” is ${late}`,
+    body: text ? text.slice(0, 160) : null,
+    link: `/tasks/${task.id}`,
+    actorUserId: auth.userId,
+  });
+  await auditModel.log({ orgId: auth.orgId, userId: auth.userId, action: 'task.reminded', details: task.title });
+  return getTask(auth, id);
+}
+
 // ---------- Lists ----------
 // view = mine (assigned to me) | created (I set them for others) | team (everyone I can see)
 export async function listTasks(auth, query) {
@@ -133,7 +187,9 @@ export async function listTasks(auth, query) {
 
   const visible = visibleCondition(auth);
   const { rows, total } = await taskModel.list(auth.orgId, visible, filters);
-  return { tasks: rows, total, page: query.page, pages: Math.max(1, Math.ceil(total / query.limit)) };
+  const below = rows.some((t) => isOverdue(t, today)) ? await remindableIds(auth) : new Set();
+  const tasks = rows.map((t) => ({ ...t, ...reminderInfo(auth, t, below, today) }));
+  return { tasks, total, page: query.page, pages: Math.max(1, Math.ceil(total / query.limit)) };
 }
 
 export async function getCounts(auth) {
@@ -164,13 +220,23 @@ export async function listAssignees(auth) {
 // ---------- One task ----------
 export async function getTask(auth, id) {
   const task = await getVisibleTask(auth, id);
-  const [checklist, comments, attachments, manage] = await Promise.all([
+  const [checklist, comments, attachments, manage, below] = await Promise.all([
     taskModel.listChecklist(id),
     taskModel.listComments(id),
     taskModel.listAttachments(id),
     canManage(auth, task),
+    isOverdue(task) ? remindableIds(auth) : new Set(),
   ]);
-  return { ...task, checklist, comments, attachments, mentionable: mentionable(task), canManage: manage, canWork: manage || isOnTask(auth, task) };
+  return {
+    ...task,
+    checklist,
+    comments,
+    attachments,
+    mentionable: mentionable(task),
+    canManage: manage,
+    canWork: manage || isOnTask(auth, task),
+    ...reminderInfo(auth, task, below),
+  };
 }
 
 // Who can be tagged in a comment (@Name): the people on the task and whoever set it

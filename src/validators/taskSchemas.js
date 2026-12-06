@@ -48,6 +48,11 @@ export const checklistItemSchema = z.object({
 
 export const checklistToggleSchema = z.object({ isDone: z.boolean() });
 
+// "You're overdue" reminder from a manager: an optional short note
+export const remindSchema = z.object({
+  note: z.string().trim().max(300, 'Keep the note under 300 characters').optional(),
+});
+
 export const commentSchema = z.object({
   body: z.string({ required_error: 'Write a comment' }).trim().min(1, 'Write a comment').max(3000),
   // user ids of the people tagged with @ (only they are notified)

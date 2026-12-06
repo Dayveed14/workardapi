@@ -21,7 +21,8 @@ const SELECT_TASK = `
          p.name AS project_name, p.color AS project_color,
          (SELECT COUNT(*) FROM task_checklist_items ci WHERE ci.task_id = t.id) AS checklist_total,
          (SELECT COUNT(*) FROM task_checklist_items ci WHERE ci.task_id = t.id AND ci.is_done = 1) AS checklist_done,
-         (SELECT COUNT(*) FROM task_comments tc WHERE tc.task_id = t.id) AS comment_count
+         (SELECT COUNT(*) FROM task_comments tc WHERE tc.task_id = t.id) AS comment_count,
+         (SELECT ur.full_name FROM users ur WHERE ur.id = t.reminded_by) AS reminded_by_name
     FROM tasks t
     JOIN employees e ON e.id = t.assigned_employee_id
     LEFT JOIN users u ON u.id = t.created_by
@@ -286,6 +287,18 @@ export async function addComment(taskId, userId, body, mentionUserIds = [], db =
     await db.query('INSERT IGNORE INTO task_comment_mentions (comment_id, user_id) VALUES (?, ?)', [result.insertId, id]);
   }
   return result.insertId;
+}
+
+// ---------- Overdue reminders ----------
+// Claims today's reminder for this task. Returns false if someone already sent one today
+// (two managers pressing at once → only one reminder goes out).
+export async function claimReminder(taskId, today, userId, db = pool) {
+  const [result] = await db.query(
+    `UPDATE tasks SET reminded_on = ?, reminded_by = ?
+      WHERE id = ? AND status IN ('todo','in_progress') AND (reminded_on IS NULL OR reminded_on < ?)`,
+    [today, userId, taskId, today]
+  );
+  return result.affectedRows === 1;
 }
 
 // ---------- Attachments ----------

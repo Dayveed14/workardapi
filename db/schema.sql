@@ -612,6 +612,8 @@ CREATE TABLE IF NOT EXISTS tasks (
   customer_id            BIGINT UNSIGNED NULL,
   project_id             BIGINT UNSIGNED NULL,          -- part of a project (optional)
   recurring_task_id      BIGINT UNSIGNED NULL,          -- made automatically from a repeating task
+  reminded_on            DATE NULL,                     -- last "you're overdue" reminder from a manager (once a day)
+  reminded_by            BIGINT UNSIGNED NULL,          -- user id of who sent it
   created_at             DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at             DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   -- a repeating task makes at most ONE task per due date (safe if the job runs twice)

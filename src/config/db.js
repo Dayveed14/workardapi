@@ -19,6 +19,20 @@ export const pool = mysql.createPool({
   dateStrings: true, // dates come back as plain strings, e.g. "2026-11-02 08:05:00"
 });
 
+// The database's own clock (NOW(), CURDATE(), "created_at DEFAULT CURRENT_TIMESTAMP") must
+// agree with the app's timezone (Africa/Lagos). Managed MySQL such as Aiven runs in UTC,
+// which would put those times an hour behind the times the app writes itself, so every
+// connection is switched to the app's offset as it opens. (Nigeria has no summer time.)
+export function utcOffset(date = new Date()) {
+  const minutes = -date.getTimezoneOffset(); // process.env.TZ is set in env.js
+  const sign = minutes >= 0 ? '+' : '-';
+  const abs = Math.abs(minutes);
+  return `${sign}${String(Math.floor(abs / 60)).padStart(2, '0')}:${String(abs % 60).padStart(2, '0')}`;
+}
+pool.on('connection', (connection) => {
+  connection.query(`SET time_zone = '${utcOffset()}'`);
+});
+
 // Runs several queries as one unit: all succeed or none do.
 // Models accept an optional `db` argument so they can run inside a transaction.
 //

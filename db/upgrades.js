@@ -92,4 +92,8 @@ export async function runUpgrades(conn) {
   await addColumn(conn, 'holidays', 'group_id', 'BIGINT UNSIGNED NULL AFTER name');
   await addColumn(conn, 'holidays', 'reminded_at', 'DATETIME NULL AFTER group_id');
   await addIndex(conn, 'holidays', 'idx_holiday_group', 'group_id');
+
+  // Overdue tasks: a manager's reminder, at most once a day per task
+  await addColumn(conn, 'tasks', 'reminded_on', 'DATE NULL AFTER recurring_task_id');
+  await addColumn(conn, 'tasks', 'reminded_by', 'BIGINT UNSIGNED NULL AFTER reminded_on');
 }

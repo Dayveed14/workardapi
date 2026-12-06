@@ -58,6 +58,11 @@ export const removeChecklistItem = asyncHandler(async (req, res) => {
 });
 
 // POST /api/tasks/:id/comments
+// POST /api/tasks/:id/remind   { note }   overdue task → bell reminder to the people on it (once a day)
+export const remind = asyncHandler(async (req, res) => {
+  res.json(await taskService.remind(req.auth, req.params.id, req.body));
+});
+
 export const addComment = asyncHandler(async (req, res) => {
   res.status(201).json(await taskService.addComment(req.auth, req.params.id, req.body));
 });
