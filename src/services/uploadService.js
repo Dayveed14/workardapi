@@ -49,3 +49,15 @@ export async function storeFile(file, { orgId, subfolder, devMaxKb = 300 }) {
   if (file.size > devMaxKb * 1024) throw new AppError(422, `Without Cloudinary, keep files under ${devMaxKb} KB`);
   return { url: `data:${file.mimetype};base64,${file.buffer.toString('base64')}`, publicId: null, resourceType: null };
 }
+
+// Copies a file from a web address (e.g. a call recording at the voice provider) into our
+// own storage, so it stays ours after the provider deletes it. Without Cloudinary (local
+// development) the original address is kept.
+export async function copyRemoteFile(url, { orgId, subfolder, resourceType = 'video' }) {
+  if (!cloudinaryEnabled) return { url, publicId: null };
+  const result = await cloudinary.uploader.upload(url, {
+    resource_type: resourceType, // Cloudinary keeps audio under "video"
+    folder: `${env.cloudinary.folder}/org_${orgId}/${subfolder}`,
+  });
+  return { url: result.secure_url, publicId: result.public_id };
+}

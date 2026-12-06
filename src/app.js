@@ -8,6 +8,7 @@ import { applySettings } from './services/platformSettingsService.js';
 import { notFound, errorHandler } from './middleware/errorHandler.js';
 import { paystackWebhook } from './controllers/payrollController.js';
 import { webhook as billingWebhook } from './controllers/billingController.js';
+import { webhook as phoneWebhook } from './controllers/phoneController.js';
 
 const app = express();
 
@@ -29,6 +30,8 @@ app.use(
 app.post('/api/webhooks/paystack/:orgId', express.raw({ type: '*/*', limit: '200kb' }), paystackWebhook);
 // Workard's own Paystack account: organisations paying for their yearly plan
 app.post('/api/webhooks/paystack-billing', express.raw({ type: '*/*', limit: '200kb' }), billingWebhook);
+// Business Phone: the voice provider tells us about calls (signature checked on the raw body)
+app.post('/api/webhooks/phone/:provider', express.raw({ type: '*/*', limit: '200kb' }), phoneWebhook);
 
 // Blog posts can be long (and hold small images while developing without Cloudinary)
 app.use('/api/admin/blog', express.json({ limit: '3mb' }));

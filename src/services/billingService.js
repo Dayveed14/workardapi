@@ -386,6 +386,12 @@ export async function handleWebhook(rawBody, signature) {
 
   if (event === 'charge.success') {
     // Our own checkout (backup for owners who close the tab)
+    // Business Phone: wallet top-ups and the add-on
+    if (data.reference?.startsWith('wkphone_')) {
+      const { verifyPayment: verifyPhonePayment } = await import('./phoneService.js');
+      await verifyPhonePayment(data.reference).catch((err) => console.error('Phone payment webhook:', err.message));
+      return;
+    }
     if (data.reference?.startsWith('wkbill_')) {
       if (await subscriptionModel.findPaymentByReference(data.reference)) await verifyPayment(data.reference);
       return;

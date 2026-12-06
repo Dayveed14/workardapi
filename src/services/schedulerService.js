@@ -11,6 +11,8 @@ import { env } from '../config/env.js';
 import { toDateString } from '../utils/dates.js';
 import { remindHolidaysStarting } from './organizationService.js';
 import { remindMissed } from './reportService.js';
+import { runDaily as phoneDaily } from './phoneService.js';
+import { runDaily as callsDaily } from './callService.js';
 
 // ============================================================
 // DAILY JOBS
@@ -90,6 +92,12 @@ export async function runDailyJobs(now = new Date()) {
   yesterday.setDate(yesterday.getDate() - 1);
   if (now.getHours() >= 7 && (await claimToday('report_reminders', today))) {
     result.reportReminders = await remindMissed(toDateString(yesterday));
+  }
+
+  // Business Phone: renew add-ons from the wallet, retry numbers, close stuck calls, delete
+  // recordings past each company's keep-for period (once a day)
+  if (await claimToday('phone_daily', today)) {
+    result.phone = { ...(await phoneDaily(today)), ...(await callsDaily()) };
   }
 
   const weekday = now.getDay();

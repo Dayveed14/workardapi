@@ -1,4 +1,5 @@
 import { PLANS, PLAN_ORDER, INTERVALS, billing } from '../config/plans.js';
+import { DEFAULT_PHONE_PRICING, phonePricing } from '../config/phone.js';
 import * as settingModel from '../models/settingModel.js';
 import * as adminModel from '../models/adminModel.js';
 import { requestRebuild } from './deployHookService.js';
@@ -24,6 +25,48 @@ export async function applySettings() {
     PLANS[id].prices = { ...DEFAULT_PRICES[id], ...(saved.prices?.[id] || {}) };
   }
   billing.trialDays = Number.isInteger(saved.trialDays) ? saved.trialDays : DEFAULT_TRIAL_DAYS;
+  Object.assign(phonePricing, DEFAULT_PHONE_PRICING, saved.phonePricing || {});
+}
+
+// ---------- Business Phone prices (kobo, except counts and VAT %) ----------
+const PHONE_LIMITS = {
+  monthlyFee: [100_00, 10_000_000_00, 'Monthly add-on fee'],
+  includedLines: [1, 1000, 'Staff lines included'],
+  extraLineFee: [0, 1_000_000_00, 'Extra staff line'],
+  perMinute: [1_00, 100_000, 'Outgoing price per minute'],
+  inboundPerMinute: [0, 100_000, 'Incoming price per minute'],
+  recordingIncludedMinutes: [0, 1_000_000, 'Recorded minutes included'],
+  recordingPerMinute: [0, 100_000, 'Recording price per minute'],
+  minTopUp: [100_00, 1_000_000_00, 'Smallest top-up'],
+  lowBalance: [0, 1_000_000_00, 'Low-balance warning'],
+  vatPercent: [0, 50, 'VAT %'],
+};
+
+export function currentPhonePricing() {
+  return { prices: { ...phonePricing }, defaults: { ...DEFAULT_PHONE_PRICING } };
+}
+
+export async function savePhonePricing(admin, prices) {
+  const next = {};
+  for (const [key, [min, max, label]] of Object.entries(PHONE_LIMITS)) {
+    const v = Number(prices?.[key]);
+    const whole = key === 'vatPercent' ? Number.isFinite(v) : Number.isInteger(v);
+    if (!whole || v < min || v > max) throw new AppError(422, `${label}: enter a value between ${min} and ${max}`, { [key]: 'Out of range' });
+    next[key] = v;
+  }
+  const before = { ...phonePricing };
+  await settingModel.set('phonePricing', next, admin.userId);
+  await applySettings();
+  const changes = Object.keys(next).filter((k) => before[k] !== next[k]).map((k) => `${k} ${before[k]} → ${next[k]}`);
+  await adminModel.log(admin.userId, 'phone_pricing.updated', { details: changes.join('; ') || 'no change' });
+  return currentPhonePricing();
+}
+
+export async function resetPhonePricing(admin) {
+  await settingModel.remove('phonePricing');
+  await applySettings();
+  await adminModel.log(admin.userId, 'phone_pricing.reset', { details: 'back to the defaults in config/phone.js' });
+  return currentPhonePricing();
 }
 
 export function currentPricing() {

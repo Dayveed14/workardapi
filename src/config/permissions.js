@@ -80,6 +80,12 @@ export const PERMISSIONS = [
   // reports is NOT a permission: only themselves, their reporting line and owners can.
   { key: 'reports.manage', module: 'Daily reports', label: 'Set up daily report forms & see who has submitted', scoped: false },
 
+  // Business Phone (paid add-on). Money (wallet top-ups, paying for the add-on) is owners only.
+  // Staff with a phone line always see their OWN calls; these are for other people's.
+  { key: 'phone.view', module: 'Business Phone', label: 'See calls & listen to recordings', scoped: true },
+  { key: 'phone.review', module: 'Business Phone', label: 'Flag & review calls', scoped: true },
+  { key: 'phone.manage', module: 'Business Phone', label: 'Set up the phone: staff lines, menu, hours, recording', scoped: false },
+
   { key: 'organization.manage', module: 'Settings', label: 'Manage branches, departments, teams & leave types', scoped: false },
   { key: 'roles.manage', module: 'Settings', label: 'Manage roles & assign roles', scoped: false },
   { key: 'audit.view', module: 'Settings', label: 'View activity log', scoped: false },
@@ -169,6 +175,9 @@ export const DEFAULT_ROLES = [
       'resources.manage': 'all',
       'projects.manage': 'all',
       'meetings.schedule': 'all',
+      'phone.view': 'all',
+      'phone.review': 'all',
+      'phone.manage': 'all',
     },
   },
   {
@@ -188,6 +197,8 @@ export const DEFAULT_ROLES = [
       'tasks.assign': 'team',
       'reviews.view': 'team',
       'reviews.manage': 'team',
+      'phone.view': 'team',
+      'phone.review': 'team',
       'announcements.post': 'team',
       'resources.manage': 'team',
       'projects.manage': 'team',

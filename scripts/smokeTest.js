@@ -1718,6 +1718,234 @@ try {
   r = await sup('POST', `/tasks/${lateTask}/remind`, {});
   check('a finished task can’t be reminded', r.status === 422, r.data);
 
+  console.log('\nBusiness Phone (add-on): wallet, lines, calls, recordings, reviews');
+  const fakePhone = await import('../src/services/phoneProviders/fakeProvider.js');
+  const { phonePricing } = await import('../src/config/phone.js');
+  const { runDaily: phoneDaily } = await import('../src/services/phoneService.js');
+  const { runDaily: callsDaily } = await import('../src/services/callService.js');
+  const phoneHook = async (payload, forged = false) => {
+    const text = JSON.stringify(payload);
+    const res = await fetch(`${BASE}/webhooks/phone/fake`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-phone-signature': forged ? 'bad' : fakePhone.sign(Buffer.from(text)) }, body: text });
+    return { status: res.status, data: await res.json().catch(() => ({})) };
+  };
+  const paystackHook = (payload) => {
+    const text = JSON.stringify(payload);
+    return fetch(`${BASE}/webhooks/paystack-billing`, { method: 'POST', headers: { 'x-paystack-signature': crypto.createHmac('sha512', BILLING_KEY).update(text).digest('hex'), 'Content-Type': 'application/json' }, body: text });
+  };
+  const wallet = async () => {
+    const [[a]] = await pool.query('SELECT balance_kobo, held_kobo, active_until, phone_number, number_status FROM phone_accounts WHERE organization_id = ?', [orgId]);
+    return { balance: Number(a.balance_kobo), held: Number(a.held_kobo), until: a.active_until, number: a.phone_number, numberStatus: a.number_status };
+  };
+
+  const [[hrPhoneEmp]] = await pool.query("SELECT e.id FROM employees e JOIN users u ON u.id = e.user_id WHERE e.organization_id = ? AND u.email = ?", [orgId, hrEmail]);
+  const hrEmployeeId = hrPhoneEmp?.id || 999999;
+  r = await small('GET', '/phone');
+  check('Starter plan: Business Phone isn’t available', r.status === 403 && r.data.code === 'PLAN_UPGRADE_REQUIRED', r.data);
+  r = await owner('GET', '/phone');
+  check('the owner sees the add-on is off, with the prices', r.status === 200 && r.data.state === 'off' && r.data.pricing.monthlyFee === 2_500_000 && r.data.pricing.perMinute === 3000 && r.data.wallet.balance === 0, r.data);
+  r = await staff('GET', '/phone');
+  check('staff don’t see the wallet or payments', r.status === 200 && r.data.wallet === undefined && r.data.payments === undefined && r.data.isOwner === false, r.data);
+  r = await owner('POST', '/phone/addon', { from: 'card' });
+  check('the add-on needs the business details first (for a Nigerian number)', r.status === 422 && /CAC/.test(r.data.message), r.data);
+  r = await sup('PUT', '/phone/business', { businessName: 'Bello Foods Ltd', cacNumber: 'RC 1234567', businessAddress: '12 Aminu Kano Crescent, Wuse 2, Abuja' });
+  check('a supervisor can’t set up the phone', r.status === 403, r.status);
+  r = await owner('PUT', '/phone/business', { businessName: 'Bello Foods Ltd', cacNumber: 'RC 1234567', businessAddress: '12 Aminu Kano Crescent, Wuse 2, Abuja' });
+  check('the owner saves the business details', r.status === 200 && r.data.settings.cacNumber === 'RC 1234567', r.data);
+
+  // Top-ups (card, Paystack): VAT on top, applied once
+  r = await staff('POST', '/phone/topup', { amount: 20000 });
+  check('staff can’t top up the wallet', r.status === 403, r.status);
+  r = await owner('POST', '/phone/topup', { amount: 1000 });
+  check('the smallest top-up is ₦5,000', r.status === 422, r.data);
+  r = await owner('POST', '/phone/topup', { amount: 20000 });
+  check('top up ₦20,000: the card is charged ₦21,500 (7.5% VAT)', r.status === 200 && r.data.amountKobo === 2_150_000 && r.data.creditKobo === 2_000_000 && r.data.authorizationUrl, r.data);
+  const topRef = r.data.reference;
+  fakePaystack.pay(topRef);
+  const [tvA, tvB] = await Promise.all([owner('POST', '/phone/payments/verify', { reference: topRef }), owner('POST', '/phone/payments/verify', { reference: topRef })]);
+  await paystackHook({ event: 'charge.success', data: { reference: topRef } });
+  const [[topRows]] = await pool.query("SELECT COUNT(*) AS n FROM phone_ledger WHERE organization_id = ? AND kind = 'topup'", [orgId]);
+  check('paid: confirmed twice + the webhook, credited exactly once', tvA.data.status === 'paid' && tvB.data.status === 'paid' && Number(topRows.n) === 1 && (await wallet()).balance === 2_000_000, { a: tvA.data, n: topRows.n, w: await wallet() });
+  r = await owner('POST', '/phone/addon', { from: 'wallet' });
+  check('₦20,000 can’t cover the ₦25,000 month', r.status === 409 && /₦25,000/.test(r.data.message), r.data);
+  r = await owner('POST', '/phone/topup', { amount: 50000 });
+  fakePaystack.pay(r.data.reference);
+  await paystackHook({ event: 'charge.success', data: { reference: r.data.reference } });
+  check('a top-up confirmed by Paystack’s webhook alone (owner closed the tab)', (await wallet()).balance === 7_000_000, await wallet());
+
+  // The add-on, paid from the wallet (double click = one month)
+  const addonPays = await Promise.all([owner('POST', '/phone/addon', { from: 'wallet' }), owner('POST', '/phone/addon', { from: 'wallet' })]);
+  const w1 = await wallet();
+  const [[addonRows]] = await pool.query("SELECT COUNT(*) AS n FROM phone_ledger WHERE organization_id = ? AND kind = 'addon'", [orgId]);
+  check('switch on from the wallet: one month taken (a double click doesn’t buy two)', addonPays.some((x) => x.status === 200 && x.data.state === 'active') && Number(addonRows.n) === 1 && w1.balance === 4_500_000, { s: addonPays.map((x) => x.status), n: addonRows.n, w1 });
+  check('…and the company gets its own number', /^\+23420\d{8}$/.test(w1.number || '') && w1.numberStatus === 'active', w1);
+  r = await owner('GET', '/notifications');
+  check('…the owner is told the number is ready', r.data.items?.some((n) => n.type === 'phone.number_ready' && n.title.includes(w1.number)), r.data.items?.slice(0, 3));
+  r = await owner('POST', '/phone/addon', { from: 'card' });
+  check('paying again a month early is refused', r.status === 409 && /already paid/.test(r.data.message), r.data);
+
+  // Staff lines
+  r = await sup('POST', '/phone/lines', { employeeId: staffId });
+  check('a supervisor can’t give out phone lines', r.status === 403, r.status);
+  r = await owner('POST', '/phone/lines', { employeeId: staffId });
+  check('Chidi gets a line: extension 101, calls from the browser', r.status === 201 && r.data.line.extension === '101' && r.data.line.callMode === 'browser', r.data);
+  r = await owner('POST', '/phone/lines', { employeeId: supId, callMode: 'phone' });
+  check('“call my phone” needs their own mobile number', r.status === 422 && r.data.errors?.mobile, r.data);
+  r = await owner('POST', '/phone/lines', { employeeId: supId, callMode: 'phone', mobile: '0803 111 2222', extension: '101' });
+  check('…and an extension nobody else has', r.status === 409, r.data);
+  r = await owner('POST', '/phone/lines', { employeeId: supId, callMode: 'phone', mobile: '0803 111 2222' });
+  check('the supervisor’s line rings their mobile (+2348031112222)', r.status === 201 && r.data.line.mobile === '+2348031112222' && r.data.line.extension === '102', r.data);
+  r = await owner('POST', '/phone/lines', { employeeId: staffId });
+  check('one line per person', r.status === 409, r.status);
+
+  // Calls out
+  r = await owner('POST', '/customers', { name: 'Zenith Fabrics', type: 'business', phone: '0805 555 1234', businessType: 'Fashion & textiles' });
+  const phoneCustomer = r.data.id;
+  r = await hr('POST', '/phone/calls', { to: '08055551234' });
+  check('someone without a line can’t call', r.status === 403, r.data);
+  r = await staff('POST', '/phone/calls', { to: '12345' });
+  check('a number that isn’t Nigerian is refused', r.status === 422, r.data);
+  r = await staff('POST', '/phone/calls', { to: '0805-555-1234' });
+  const call1 = r.data.call;
+  check('Chidi calls Zenith Fabrics: matched to the customer, from the company number', r.status === 201 && call1.to_number === '+2348055551234' && call1.customer_id === phoneCustomer && call1.from_number === w1.number && r.data.browser?.token, r.data);
+  check('…₦60 (2 minutes) is held while the call is on; the network may cut it when credit runs out', (await wallet()).held === 6000 && fakePhone.placed.at(-1).maxSeconds === 240 * 60, { w: await wallet(), p: fakePhone.placed.at(-1) });
+  const ends = await Promise.all([1, 2, 3].map(() => phoneHook({ event: 'ended', callId: call1.provider_call_id, durationSec: 95, status: 'completed' })));
+  const [[callLedger]] = await pool.query("SELECT COUNT(*) AS n, SUM(amount_kobo) AS total FROM phone_ledger WHERE call_id = ?", [call1.id]);
+  check('the call ends (95 s → 2 min × ₦30): charged once even if the network says so 3 times', ends.every((x) => x.status === 200) && Number(callLedger.n) === 1 && Number(callLedger.total) === -6000 && (await wallet()).held === 0 && (await wallet()).balance === 4_494_000, { n: callLedger.n, t: callLedger.total, w: await wallet() });
+  r = await sup('POST', '/phone/calls', { customerId: phoneCustomer });
+  check('calling a customer by name needs access to that customer (not the supervisor’s team)', r.status === 404, r.status);
+  r = await sup('POST', '/phone/calls', { to: '0805 555 1234' });
+  const call2 = r.data.call;
+  check('“call my phone”: two legs, so ₦120 is held', r.status === 201 && call2.legs === 2 && (await wallet()).held === 12000 && fakePhone.placed.at(-1).agentMobile === '+2348031112222', { s: r.status, w: await wallet() });
+  await phoneHook({ event: 'answered', callId: call2.provider_call_id });
+  await phoneHook({ event: 'ended', callId: call2.provider_call_id, durationSec: 61, status: 'completed' });
+  r = await owner('GET', `/phone/calls/${call2.id}`);
+  check('…61 s → 2 min × 2 legs × ₦30 = ₦120', r.data.charge_kobo === 12000 && r.data.billed_minutes === 2 && r.data.status === 'completed', r.data);
+  r = await staff('POST', '/phone/calls', { to: '+2348000000000' });
+  const [[failedCall]] = await pool.query("SELECT status, settled_at FROM calls WHERE organization_id = ? AND to_number = '+2348000000000'", [orgId]);
+  check('the network refuses a call: nothing charged, the hold released', r.status === 502 && failedCall.status === 'failed' && failedCall.settled_at && (await wallet()).held === 0, { s: r.status, failedCall, w: await wallet() });
+
+  // The last of the credit: 5 calls at once, only one can start
+  const saved = await wallet();
+  await pool.query('UPDATE phone_accounts SET balance_kobo = 10000 WHERE organization_id = ?', [orgId]);
+  const rush = await Promise.all(Array.from({ length: 5 }, () => staff('POST', '/phone/calls', { to: '08055551234' })));
+  check('₦100 left, 5 calls at once: one starts, the rest are told to top up', rush.filter((x) => x.status === 201).length === 1 && rush.filter((x) => x.status === 409 && /credit/i.test(x.data.message)).length === 4, rush.map((x) => x.status));
+  await phoneHook({ event: 'ended', callId: rush.find((x) => x.status === 201).data.call.provider_call_id, durationSec: 0, status: 'no_answer' });
+  check('…not answered: no charge, hold released', (await wallet()).balance === 10000 && (await wallet()).held === 0, await wallet());
+  r = await owner('GET', '/notifications');
+  r = await staff('GET', '/phone');
+  check('staff see calls are paused (low credit) without seeing the balance', r.data.lowCredit === false && r.data.wallet === undefined, r.data);
+  await pool.query('UPDATE phone_accounts SET balance_kobo = ? WHERE organization_id = ?', [saved.balance, orgId]);
+
+  // Who sees which calls
+  r = await staff('GET', '/phone/calls');
+  check('Chidi sees only his own calls', r.status === 200 && r.data.calls.length > 0 && r.data.calls.every((c) => c.employee_id === staffId) && r.data.calls[0].charge_kobo === undefined, r.data.calls?.map((c) => c.employee_id));
+  r = await sup('GET', '/phone/calls');
+  check('his supervisor sees Chidi’s calls and their own', r.data.calls.some((c) => c.employee_id === staffId) && r.data.calls.some((c) => c.employee_id === supId), r.data.calls?.map((c) => c.employee_id));
+  r = await hr('GET', `/phone/calls/${call1.id}`);
+  check('HR (not above Chidi, no phone permission) can’t open his call', r.status === 404, r.status);
+  r = await owner('GET', `/phone/calls?customerId=${phoneCustomer}`);
+  check('the customer’s calls, for their profile', r.data.calls.length >= 2 && r.data.calls.every((c) => c.customer_id === phoneCustomer), r.data.calls?.length);
+  r = await owner('GET', '/phone/calls?q=Zenith');
+  check('search calls by customer name', r.data.total >= 2, r.data.total);
+
+  // Notes, flags, reviews
+  r = await staff('PUT', `/phone/calls/${call1.id}/notes`, { notes: 'They want 200 yards of ankara by Friday' });
+  check('Chidi adds notes to his call', r.status === 200 && r.data.notes.includes('ankara'), r.data);
+  r = await staff('PUT', `/phone/calls/${call1.id}/review`, { score: 5 });
+  check('…but can’t review his own call', r.status === 403, r.status);
+  r = await sup('PUT', `/phone/calls/${call1.id}/review`, { score: 4, comment: 'Good, but confirm the delivery address next time' });
+  check('his supervisor reviews it (4/5)', r.status === 200 && r.data.reviews.length === 1 && r.data.review_score === 4, r.data);
+  r = await staff('GET', '/notifications');
+  check('…and Chidi is told', r.data.items?.some((n) => n.type === 'phone.call_reviewed' && /4\/5/.test(n.title)), r.data.items?.slice(0, 3).map((n) => n.title));
+  r = await owner('PUT', `/phone/calls/${call1.id}/flag`, { flagged: true, note: 'Use for training' });
+  check('an owner flags the call for training', r.data.flagged === true && r.data.flag_note === 'Use for training', r.data);
+  r = await owner('GET', '/phone/calls?flagged=true');
+  check('…and finds it under flagged calls', r.data.calls.some((c) => c.id === call1.id), r.data.total);
+
+  // Recording: the company chooses; included up to a monthly allowance
+  r = await sup('PUT', '/phone/settings', { recordingMode: 'all' });
+  check('a supervisor can’t change recording', r.status === 403, r.status);
+  r = await owner('PUT', '/phone/settings', { recordingMode: 'all', recordingRetentionDays: 45 });
+  check('keep-for must be one of 30, 90, 180, 365 days', r.status === 422, r.data);
+  r = await owner('PUT', '/phone/settings', { recordingMode: 'all', recordingRetentionDays: 90 });
+  check('the owner turns recording on for all calls', r.status === 200 && r.data.settings.recordingMode === 'all', r.data.settings);
+  r = await staff('POST', '/phone/calls', { to: '08055551234' });
+  const call3 = r.data.call;
+  check('…new calls are recorded', call3.record === true && fakePhone.placed.at(-1).record === true, call3);
+  await phoneHook({ event: 'ended', callId: call3.provider_call_id, durationSec: 125, status: 'completed' });
+  const includedBefore = phonePricing.recordingIncludedMinutes;
+  phonePricing.recordingIncludedMinutes = 2; // pretend the allowance is nearly used
+  const recs = await Promise.all([1, 2].map(() => phoneHook({ event: 'recording', callId: call3.provider_call_id, recordingUrl: 'https://example.com/r3.mp3', recordingSeconds: 125 })));
+  phonePricing.recordingIncludedMinutes = includedBefore;
+  r = await owner('GET', `/phone/calls/${call3.id}`);
+  const [[recLedger]] = await pool.query("SELECT COUNT(*) AS n, SUM(amount_kobo) AS t FROM phone_ledger WHERE call_id = ? AND kind = 'recording'", [call3.id]);
+  check('the recording is kept; 1 minute over the allowance is charged ₦2, once', recs.every((x) => x.status === 200) && r.data.recording_url && r.data.recording_seconds === 125 && Number(recLedger.n) === 1 && Number(recLedger.t) === -200, { url: r.data.recording_url, recLedger });
+
+  // Incoming calls: the menu, ringing a group, missed calls
+  r = await owner('PUT', '/phone/settings', { menu: [{ digit: '1', label: 'Sales', employeeIds: [hrEmployeeId] }] });
+  check('a menu option can only ring people with a phone line', r.status === 422, r.data);
+  r = await owner('PUT', '/phone/settings', { hours: { days: [1, 2, 3, 4, 5], start: '17:00', end: '08:00' } });
+  check('closing time must be after opening time', r.status === 422, r.data);
+  r = await owner('PUT', '/phone/settings', { greeting: 'Welcome to Bello Foods.', menu: [{ digit: '1', label: 'Sales', employeeIds: [staffId] }, { digit: '2', label: 'Accounts', employeeIds: [supId] }], hours: null, voicemailOn: true });
+  check('the owner sets the greeting and menu', r.status === 200 && r.data.settings.menu.length === 2, r.data.settings);
+  r = await phoneHook({ event: 'incoming', callId: `in_${stamp}_1`, from: '+2348055551234', to: w1.number });
+  check('a customer rings: “Welcome… For Sales, press 1. For Accounts, press 2.”', r.data.action === 'menu' && /For Sales, press 1\. For Accounts, press 2\./.test(r.data.say) && r.data.record === true, r.data);
+  r = await phoneHook({ event: 'menu', callId: `in_${stamp}_1`, digit: '9' });
+  check('pressing a wrong number repeats the menu', r.data.action === 'menu' && /not an option/.test(r.data.say), r.data);
+  r = await phoneHook({ event: 'menu', callId: `in_${stamp}_1`, digit: '1' });
+  check('pressing 1 rings Sales (Chidi’s line 101), then voicemail', r.data.action === 'ring' && r.data.targets.length === 1 && r.data.targets[0].extension === '101' && r.data.then === 'voicemail', r.data);
+  await phoneHook({ event: 'answered', callId: `in_${stamp}_1`, extension: '101' });
+  await phoneHook({ event: 'ended', callId: `in_${stamp}_1`, durationSec: 40, status: 'completed' });
+  const [[in1]] = await pool.query("SELECT * FROM calls WHERE provider_call_id = ?", [`in_${stamp}_1`]);
+  check('Chidi answers: the call is his, matched to Zenith Fabrics, and incoming calls are free', in1.employee_id === staffId && in1.customer_id === phoneCustomer && in1.status === 'completed' && Number(in1.charge_kobo) === 0 && in1.menu_choice === '1', in1);
+  await phoneHook({ event: 'incoming', callId: `in_${stamp}_2`, from: '08099990000', to: w1.number });
+  await phoneHook({ event: 'menu', callId: `in_${stamp}_2`, digit: '2' });
+  await phoneHook({ event: 'ended', callId: `in_${stamp}_2`, durationSec: 0, status: 'no_answer' });
+  r = await sup('GET', '/notifications');
+  check('nobody answers Accounts: the supervisor (Accounts) gets “Missed call”', r.data.items?.some((n) => n.type === 'phone.missed' && /Missed call from 0809 999 0000/.test(n.title) && /Accounts/.test(n.body)), r.data.items?.slice(0, 3));
+  r = await owner('GET', '/phone/calls?status=missed');
+  check('…and it’s in the missed calls list', r.data.calls.some((c) => c.provider_call_id === `in_${stamp}_2` && c.status === 'missed'), r.data.calls?.map((c) => c.status));
+  r = await phoneHook({ event: 'incoming', callId: `in_${stamp}_3`, from: '08011112222', to: '+2342099999999' });
+  check('a call to a number that isn’t anyone’s is turned away', r.data.action === 'reject', r.data);
+  r = await phoneHook({ event: 'ended', callId: call1.provider_call_id, durationSec: 9999, status: 'completed' }, true);
+  check('a webhook without the right signature is ignored', r.status === 401, r.status);
+
+  // The wallet statement (owners only)
+  r = await owner('GET', '/phone/statement');
+  const kinds = new Set(r.data.entries?.map((e) => e.kind));
+  check('the statement lists top-ups, the add-on, calls and recordings, with the balance after each', ['topup', 'addon', 'call', 'recording'].every((k) => kinds.has(k)) && Number.isInteger(r.data.entries[0].balance_after_kobo), [...kinds]);
+  r = await sup('GET', '/phone/statement');
+  check('…not for anyone else', r.status === 403, r.status);
+
+  // Renewal from the wallet, then the grace period, then stopped
+  // a month later: the first month was paid a month ago and ended yesterday
+  await pool.query("UPDATE phone_ledger SET period_key = DATE_FORMAT(DATE_SUB(CURDATE(), INTERVAL 1 MONTH), '%Y-%m-%d') WHERE organization_id = ? AND kind = 'addon'", [orgId]);
+  await pool.query('UPDATE phone_accounts SET active_until = DATE_SUB(CURDATE(), INTERVAL 1 DAY) WHERE organization_id = ?', [orgId]);
+  const balanceBeforeRenewal = (await wallet()).balance;
+  await phoneDaily(today);
+  await phoneDaily(today);
+  const w2 = await wallet();
+  check('the month is up: renewed from the wallet once (₦25,000), even if the job runs twice', balanceBeforeRenewal - w2.balance === 2_500_000 && String(w2.until) > today, { before: balanceBeforeRenewal, after: w2.balance, until: w2.until });
+  r = await owner('GET', '/notifications');
+  check('…and the owner is told', r.data.items?.some((n) => n.type === 'phone.renewed'), r.data.items?.slice(0, 3).map((n) => n.type));
+  await pool.query('UPDATE phone_accounts SET balance_kobo = 0, active_until = DATE_SUB(CURDATE(), INTERVAL 2 DAY) WHERE organization_id = ?', [orgId]);
+  await phoneDaily(today);
+  r = await owner('GET', '/phone');
+  check('can’t renew (empty wallet): 3 days’ grace and a warning', r.data.state === 'grace' && /can’t cover/.test(r.data.renewalProblem || ''), { s: r.data.state, p: r.data.renewalProblem });
+  await pool.query('UPDATE phone_accounts SET balance_kobo = 100000, active_until = DATE_SUB(CURDATE(), INTERVAL 5 DAY) WHERE organization_id = ?', [orgId]);
+  r = await staff('POST', '/phone/calls', { to: '08055551234' });
+  check('after the grace period calls stop until it’s paid', r.status === 409 && /isn’t active/.test(r.data.message), r.data);
+  r = await phoneHook({ event: 'incoming', callId: `in_${stamp}_4`, from: '08011112222', to: w1.number });
+  check('…and incoming calls are turned away', r.data.action === 'reject', r.data);
+  await pool.query('UPDATE phone_accounts SET balance_kobo = ?, active_until = DATE_ADD(CURDATE(), INTERVAL 20 DAY) WHERE organization_id = ?', [saved.balance, orgId]);
+
+  // A call whose "ended" never arrived: closed the next day, hold released, nothing charged
+  r = await staff('POST', '/phone/calls', { to: '08055551234' });
+  await pool.query('UPDATE calls SET started_at = NOW() - INTERVAL 6 HOUR WHERE id = ?', [r.data.call.id]);
+  await callsDaily();
+  const [[stale]] = await pool.query('SELECT status, charge_kobo FROM calls WHERE id = ?', [r.data.call.id]);
+  check('a call stuck “on” for hours is closed with no charge, hold released', stale.status === 'failed' && Number(stale.charge_kobo) === 0 && (await wallet()).held === 0, { stale, w: await wallet() });
+
   console.log('\nProjects & tasks with several people');
   r = await sup('GET', '/projects/groups');
   check('supervisor can create projects for their team', r.data.length === 1 && r.data[0].type === 'team', r.data);
@@ -2290,6 +2518,16 @@ try {
   check('…and new payments use it', r.data.plans.find((p) => p.id === 'starter').prices.monthly === 1_800_000, r.data.plans?.[0]);
   r = await admin('DELETE', '/admin/pricing');
   check('reset to the defaults', r.data.plans[0].prices.monthly === defaults.plans[0].defaults.monthly && r.data.trialDays === defaults.defaultTrialDays, r.data);
+  r = await admin('GET', '/admin/phone-pricing');
+  check('super admin sees the Business Phone prices (₦25,000 a month, ₦30 a minute)', r.status === 200 && r.data.prices.monthlyFee === 2_500_000 && r.data.prices.perMinute === 3000, r.data);
+  r = await admin('PUT', '/admin/phone-pricing', { prices: { ...r.data.prices, perMinute: 0 } });
+  check('…a price per minute of ₦0 is refused', r.status === 422, r.data);
+  r = await admin('PUT', '/admin/phone-pricing', { prices: { ...(await admin('GET', '/admin/phone-pricing')).data.prices, monthlyFee: 3_500_000 } });
+  check('…changes the add-on to ₦35,000 (no deploy)', r.status === 200 && (await owner('GET', '/phone')).data.pricing.monthlyFee === 3_500_000, r.data);
+  r = await owner('GET', '/admin/phone-pricing');
+  check('…a company owner can’t touch Workard’s prices', [401, 403].includes(r.status), r.status);
+  r = await admin('DELETE', '/admin/phone-pricing');
+  check('…back to the defaults', r.data.prices.monthlyFee === 2_500_000, r.data);
 
   // Announcements to owners, demo requests
   r = await admin('POST', '/admin/announcements', { title: 'Maintenance on Saturday', body: 'Workard will be down for 30 minutes at 10pm.', audience: 'all', sendEmail: true });

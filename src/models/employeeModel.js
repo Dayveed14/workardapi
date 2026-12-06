@@ -278,3 +278,9 @@ export async function lineOf(orgId, employeeId, db = pool) {
   );
   return rows;
 }
+
+// Ids of the employees inside a permission scope (scope = managedCondition(...) on alias e)
+export async function idsInScope(orgId, scope, db = pool) {
+  const [rows] = await db.query(`SELECT e.id FROM employees e WHERE e.organization_id = ? AND ${scope.sql}`, [orgId, ...scope.params]);
+  return rows.map((r) => Number(r.id));
+}

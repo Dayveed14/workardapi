@@ -45,6 +45,9 @@ router.get('/payments', validate(s.pageSchema, 'query'), c.payments);
 router.get('/pricing', c.pricing);
 router.put('/pricing', validate(s.pricingSchema), c.savePricing);
 router.delete('/pricing', c.resetPricing);
+router.get('/phone-pricing', c.phonePricing);
+router.put('/phone-pricing', c.savePhonePricing); // checked in platformSettingsService.savePhonePricing
+router.delete('/phone-pricing', c.resetPhonePricing);
 
 router.get('/announcements', c.announcements);
 router.post('/announcements', validate(s.platformAnnouncementSchema), c.sendAnnouncement);

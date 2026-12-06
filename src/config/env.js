@@ -140,6 +140,15 @@ export const env = Object.freeze({
     microsoftApiBase: str('MAIL_MICROSOFT_API_BASE', 'https://graph.microsoft.com'),
   }),
 
+  // Business Phone. Which voice provider carries the calls:
+  //   fake          pretend provider (local development & tests; never in production)
+  //   (empty)       not connected yet: the add-on can't be switched on
+  // Real providers (Africa's Talking, PressOne Signals) are added in services/phoneProviders/.
+  phone: Object.freeze({
+    provider: str('PHONE_PROVIDER', isProd ? '' : 'fake'),
+    webhookSecret: str('PHONE_WEBHOOK_SECRET', isProd ? '' : 'dev-phone-secret'),
+  }),
+
   cloudinary: Object.freeze({
     cloudName: str('CLOUDINARY_CLOUD_NAME'),
     apiKey: str('CLOUDINARY_API_KEY'),

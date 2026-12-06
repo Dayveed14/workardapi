@@ -30,6 +30,7 @@ import adminRoutes from './adminRoutes.js';
 import offboardingRoutes from './offboardingRoutes.js';
 import mailRoutes from './mailRoutes.js';
 import reportRoutes from './reportRoutes.js';
+import phoneRoutes from './phoneRoutes.js';
 import siteRoutes from './siteRoutes.js';
 import supportRoutes from './supportRoutes.js';
 
@@ -74,6 +75,7 @@ router.use('/onboarding', onboardingRoutes); //   new-joiner checklists
 router.use('/offboarding', offboardingRoutes); // someone leaving: resignation / 24-hour exit + checklist
 router.use('/mail', mailRoutes); //               email from your own Gmail / Outlook
 router.use('/reports', reportRoutes); //         daily reports (forms, filing by month / department / person)
+router.use('/phone', phoneRoutes); //             Business Phone add-on (calls, wallet, lines, reviews)
 
 // Working together
 router.use('/notifications', notificationRoutes); // the bell

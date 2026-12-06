@@ -41,6 +41,11 @@ export const pricing = asyncHandler(async (req, res) => res.json({ ...platformSe
 export const savePricing = asyncHandler(async (req, res) => res.json(await platformSettingsService.savePricing(req.admin, req.body)));
 export const resetPricing = asyncHandler(async (req, res) => res.json(await platformSettingsService.resetPricing(req.admin)));
 
+// ---------- Business Phone prices ----------
+export const phonePricing = asyncHandler(async (req, res) => res.json(platformSettingsService.currentPhonePricing()));
+export const savePhonePricing = asyncHandler(async (req, res) => res.json(await platformSettingsService.savePhonePricing(req.admin, req.body.prices)));
+export const resetPhonePricing = asyncHandler(async (req, res) => res.json(await platformSettingsService.resetPhonePricing(req.admin)));
+
 // ---------- Announcements, demos, admins, log ----------
 export const announcements = asyncHandler(async (req, res) => res.json(await adminService.listAnnouncements()));
 export const sendAnnouncement = asyncHandler(async (req, res) => res.status(201).json(await adminService.sendAnnouncement(req.admin, req.body)));

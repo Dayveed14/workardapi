@@ -1621,3 +1621,156 @@ CREATE TABLE IF NOT EXISTS report_submissions (
   CONSTRAINT fk_rsub_form FOREIGN KEY (form_id) REFERENCES report_forms(id) ON DELETE CASCADE,
   CONSTRAINT fk_rsub_employee FOREIGN KEY (employee_id) REFERENCES employees(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ============================================================
+-- BUSINESS PHONE (paid add-on). One account per company: its number, add-on period,
+-- calling wallet (balance + what's held for calls in progress) and phone settings.
+-- ============================================================
+CREATE TABLE IF NOT EXISTS phone_accounts (
+  organization_id     BIGINT UNSIGNED NOT NULL PRIMARY KEY,
+  active_until        DATE NULL,                    -- the add-on is paid up to this day
+  auto_renew          TINYINT(1) NOT NULL DEFAULT 1, -- renew from the wallet when due
+  renewal_problem     VARCHAR(255) NULL,
+  -- the company's number (from the voice provider)
+  provider            VARCHAR(20) NULL,
+  phone_number        VARCHAR(20) NULL,             -- +2342012345678
+  provider_number_id  VARCHAR(100) NULL,
+  number_status       ENUM('none','pending','active','released') NOT NULL DEFAULT 'none',
+  -- business details the provider needs before giving a Nigerian number
+  business_name       VARCHAR(160) NULL,
+  cac_number          VARCHAR(40) NULL,
+  business_address    VARCHAR(255) NULL,
+  -- wallet (kobo). available = balance - held
+  balance_kobo        BIGINT NOT NULL DEFAULT 0,
+  held_kobo           BIGINT NOT NULL DEFAULT 0,
+  low_balance_warned_at DATETIME NULL,
+  -- settings
+  recording_mode      ENUM('off','all','inbound','outbound','selected') NOT NULL DEFAULT 'off',
+  recording_retention_days SMALLINT UNSIGNED NOT NULL DEFAULT 90,
+  greeting            VARCHAR(300) NULL,            -- "Welcome to Starr Group…"
+  menu                JSON NULL,                    -- [{"digit":"1","label":"Sales","employeeIds":[3,5]}]
+  hours               JSON NULL,                    -- {"days":[1,2,3,4,5],"start":"08:00","end":"17:00"}
+  voicemail_on        TINYINT(1) NOT NULL DEFAULT 1,
+  created_at          DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at          DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  UNIQUE KEY uq_phone_number (phone_number),
+  CONSTRAINT fk_phone_org FOREIGN KEY (organization_id) REFERENCES organizations(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Staff who can use the phone (one line each, with a short extension number)
+CREATE TABLE IF NOT EXISTS phone_lines (
+  id              BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  organization_id BIGINT UNSIGNED NOT NULL,
+  employee_id     BIGINT UNSIGNED NOT NULL,
+  extension       VARCHAR(6) NOT NULL,                         -- "101"
+  call_mode       ENUM('browser','phone') NOT NULL DEFAULT 'browser', -- phone = ring their own mobile first
+  mobile          VARCHAR(20) NULL,                            -- their own number, for call_mode = phone
+  can_call_out    TINYINT(1) NOT NULL DEFAULT 1,
+  record_calls    TINYINT(1) NOT NULL DEFAULT 0,               -- recording_mode = selected
+  is_active       TINYINT(1) NOT NULL DEFAULT 1,
+  created_at      DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at      DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  UNIQUE KEY uq_line_employee (organization_id, employee_id),
+  UNIQUE KEY uq_line_extension (organization_id, extension),
+  CONSTRAINT fk_line_org FOREIGN KEY (organization_id) REFERENCES organizations(id) ON DELETE CASCADE,
+  CONSTRAINT fk_line_employee FOREIGN KEY (employee_id) REFERENCES employees(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Every call, in and out. Charged once when it ends (settled_at).
+CREATE TABLE IF NOT EXISTS calls (
+  id                BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  organization_id   BIGINT UNSIGNED NOT NULL,
+  direction         ENUM('outbound','inbound') NOT NULL,
+  status            ENUM('dialing','ringing','in_progress','completed','no_answer','busy','failed','missed','voicemail') NOT NULL DEFAULT 'dialing',
+  employee_id       BIGINT UNSIGNED NULL,          -- who made / answered it
+  customer_id       BIGINT UNSIGNED NULL,          -- matched by phone number, or chosen when dialling
+  from_number       VARCHAR(20) NOT NULL,
+  to_number         VARCHAR(20) NOT NULL,
+  call_mode         ENUM('browser','phone') NULL,
+  legs              TINYINT UNSIGNED NOT NULL DEFAULT 1,
+  menu_choice       VARCHAR(4) NULL,               -- inbound: the option the caller pressed
+  provider          VARCHAR(20) NOT NULL,
+  provider_call_id  VARCHAR(100) NULL,
+  started_at        DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  answered_at       DATETIME NULL,
+  ended_at          DATETIME NULL,
+  duration_sec      INT UNSIGNED NOT NULL DEFAULT 0,
+  billed_minutes    INT UNSIGNED NOT NULL DEFAULT 0,
+  price_per_min_kobo INT UNSIGNED NOT NULL DEFAULT 0, -- the price when the call started
+  hold_kobo         BIGINT NOT NULL DEFAULT 0,     -- credit held while the call is on
+  charge_kobo       BIGINT NOT NULL DEFAULT 0,
+  settled_at        DATETIME NULL,
+  record            TINYINT(1) NOT NULL DEFAULT 0, -- asked the provider to record
+  recording_url     VARCHAR(500) NULL,
+  recording_public_id VARCHAR(255) NULL,           -- our copy (Cloudinary), deleted after the retention period
+  recording_seconds INT UNSIGNED NULL,
+  recording_charge_kobo BIGINT NOT NULL DEFAULT 0,
+  recording_deleted_at DATETIME NULL,
+  notes             TEXT NULL,                     -- the staff member's notes about the call
+  flagged           TINYINT(1) NOT NULL DEFAULT 0,
+  flag_note         VARCHAR(300) NULL,
+  flagged_by        BIGINT UNSIGNED NULL,
+  created_at        DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE KEY uq_provider_call (provider, provider_call_id),
+  KEY idx_call_org_time (organization_id, started_at),
+  KEY idx_call_employee (employee_id, started_at),
+  KEY idx_call_customer (customer_id),
+  CONSTRAINT fk_call_org FOREIGN KEY (organization_id) REFERENCES organizations(id) ON DELETE CASCADE,
+  CONSTRAINT fk_call_employee FOREIGN KEY (employee_id) REFERENCES employees(id) ON DELETE SET NULL,
+  CONSTRAINT fk_call_customer FOREIGN KEY (customer_id) REFERENCES customers(id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- A manager's review of a call (one per reviewer per call)
+CREATE TABLE IF NOT EXISTS call_reviews (
+  id               BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  organization_id  BIGINT UNSIGNED NOT NULL,
+  call_id          BIGINT UNSIGNED NOT NULL,
+  reviewer_user_id BIGINT UNSIGNED NOT NULL,
+  score            TINYINT UNSIGNED NOT NULL,      -- 1 to 5
+  comment          TEXT NULL,
+  created_at       DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at       DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  UNIQUE KEY uq_call_reviewer (call_id, reviewer_user_id),
+  CONSTRAINT fk_creview_org FOREIGN KEY (organization_id) REFERENCES organizations(id) ON DELETE CASCADE,
+  CONSTRAINT fk_creview_call FOREIGN KEY (call_id) REFERENCES calls(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Card payments for the phone: wallet top-ups and the add-on (Paystack, reference wkphone_…)
+CREATE TABLE IF NOT EXISTS phone_payments (
+  id               BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  organization_id  BIGINT UNSIGNED NOT NULL,
+  reference        VARCHAR(64) NOT NULL,
+  kind             ENUM('topup','addon') NOT NULL,
+  amount_kobo      BIGINT NOT NULL,                -- what the card is charged (incl. VAT)
+  credit_kobo      BIGINT NOT NULL,                -- top-up: added to the wallet; add-on: the fee
+  vat_kobo         BIGINT NOT NULL DEFAULT 0,
+  status           ENUM('pending','paid','failed') NOT NULL DEFAULT 'pending',
+  authorization_url VARCHAR(500) NULL,
+  created_by       BIGINT UNSIGNED NULL,
+  paid_at          DATETIME NULL,
+  created_at       DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE KEY uq_phone_payment_ref (reference),
+  KEY idx_phone_payment_org (organization_id, created_at),
+  CONSTRAINT fk_phone_payment_org FOREIGN KEY (organization_id) REFERENCES organizations(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- The wallet statement: every credit and charge, with the balance after it.
+-- A call or a payment is charged / credited at most once (the unique keys).
+CREATE TABLE IF NOT EXISTS phone_ledger (
+  id               BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  organization_id  BIGINT UNSIGNED NOT NULL,
+  kind             ENUM('topup','addon','call','recording','adjustment') NOT NULL,
+  amount_kobo      BIGINT NOT NULL,                -- + credit, - charge
+  balance_after_kobo BIGINT NOT NULL,
+  call_id          BIGINT UNSIGNED NULL,
+  payment_id       BIGINT UNSIGNED NULL,
+  period_key       VARCHAR(20) NULL,               -- add-on from the wallet: "2026-12" (once per period)
+  description      VARCHAR(255) NOT NULL,
+  created_by       BIGINT UNSIGNED NULL,
+  created_at       DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE KEY uq_ledger_call (call_id, kind),
+  UNIQUE KEY uq_ledger_payment (payment_id),
+  UNIQUE KEY uq_ledger_period (organization_id, kind, period_key),
+  KEY idx_ledger_org (organization_id, created_at),
+  CONSTRAINT fk_ledger_org FOREIGN KEY (organization_id) REFERENCES organizations(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

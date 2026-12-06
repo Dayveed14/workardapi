@@ -96,3 +96,13 @@ export async function activeUserIds(orgId, db = pool) {
   const [rows] = await db.query("SELECT user_id FROM memberships WHERE organization_id = ? AND status = 'active'", [orgId]);
   return rows.map((r) => r.user_id);
 }
+
+// User ids of the company's owners (people with the Owner role)
+export async function ownerUserIds(orgId, db = pool) {
+  const [rows] = await db.query(
+    `SELECT m.user_id FROM memberships m JOIN roles r ON r.id = m.role_id
+      WHERE m.organization_id = ? AND m.status = 'active' AND r.is_owner = 1`,
+    [orgId]
+  );
+  return rows.map((r) => r.user_id);
+}

@@ -12,7 +12,7 @@
 //   crm       customers, follow-ups, enquiries & complaints
 //   invoices  invoices & payments
 //   finance   income, expenses & profit report
-//   calls     cloud business phone (coming soon)
+//   calls     may add Business Phone (a paid add-on: numbers, calls, recordings; see config/phone.js)
 //
 // Limits: null = no limit.
 // ============================================================
@@ -47,7 +47,7 @@ export const PLANS = {
     name: 'Business',
     // ₦35,000 a month, or ₦32,999 a month paid yearly (₦395,988)
     prices: { monthly: 3_500_000, yearly: 39_598_800 },
-    features: ['hr', 'tasks', 'reviews', 'payroll', 'crm', 'invoices', 'finance', 'mail', 'reports'],
+    features: ['hr', 'tasks', 'reviews', 'payroll', 'crm', 'invoices', 'finance', 'mail', 'reports', 'calls'],
     maxEmployees: null,
     maxBranches: 3,
     customRoles: false,
@@ -77,5 +77,5 @@ export const FEATURE_NAMES = {
   finance: 'Finance',
   mail: 'Email',
   reports: 'Daily reports',
-  calls: 'Cloud phone',
+  calls: 'Business Phone (add-on)',
 };
