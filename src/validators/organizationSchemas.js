@@ -61,9 +61,17 @@ const year = z.coerce.number().int().min(2020).max(2100);
 
 export const holidayYearSchema = z.object({ year: year.default(new Date().getFullYear()) });
 
-export const holidaySchema = z.object({
-  date: z.string({ required_error: 'Choose the date' }).regex(/^\d{4}-\d{2}-\d{2}$/, 'Choose the date'),
-  name: z.string({ required_error: 'Name the holiday' }).trim().min(2, 'Name the holiday').max(120),
-});
+// One day ({ date }) or several ({ startDate, endDate }): up to 31 days
+const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Choose the date');
+export const holidaySchema = z
+  .object({
+    date: day.optional(), // older screens
+    startDate: day.optional(),
+    endDate: z.preprocess((v) => (v === '' ? undefined : v), day.optional()),
+    name: z.string({ required_error: 'Name the holiday' }).trim().min(2, 'Name the holiday').max(120),
+  })
+  .transform(({ date, startDate, endDate, name }) => ({ startDate: startDate || date, endDate: endDate || startDate || date, name }))
+  .refine((h) => Boolean(h.startDate), { message: 'Choose the date', path: ['startDate'] })
+  .refine((h) => !h.startDate || h.endDate >= h.startDate, { message: 'The last day can’t be before the first', path: ['endDate'] });
 
 export const nationalHolidaysSchema = z.object({ year });

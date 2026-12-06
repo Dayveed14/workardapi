@@ -83,8 +83,10 @@ function client() {
       const [name, ...rest] = pair.split('=');
       jar[name] = rest.join('=');
     }
-    const data = await res.json().catch(() => ({}));
-    return { status: res.status, data };
+    const text = await res.text();
+    let data = {};
+    try { data = JSON.parse(text); } catch { /* not JSON (e.g. a CSV download) */ }
+    return { status: res.status, data, text };
   };
 }
 
@@ -576,6 +578,42 @@ try {
   check('conversion by lead source', s.sources?.find((x) => x.source === 'Referral')?.lost === 1 && s.sources.find((x) => x.source === 'Not recorded')?.customers === 1, s.sources);
   r = await staff('GET', '/customers/sales');
   check('sales numbers follow the scope (staff sees their own pipeline)', r.status === 200 && r.data.funnel.leads === 2 && r.data.funnel.customers === 1, r.data.funnel);
+
+  console.log('\nCustomers: business type · Invoices: your address & social pages');
+  r = await owner('POST', '/customers', { type: 'business', name: 'Kaduna Agro Ltd', businessType: 'Agriculture', stage: 'lead' });
+  const agroId = r.data.id;
+  check('a business customer has a business type', r.status === 201 && r.data.business_type === 'Agriculture', r.data);
+  r = await owner('POST', '/customers', { type: 'individual', name: 'Musa Ali', businessType: 'Retail' });
+  check('…an individual never does', r.data.business_type === null, r.data);
+  const musaId = r.data.id;
+  r = await owner('GET', '/customers/business-types');
+  check('business types in use (with counts) + common suggestions', r.data.used.some((t) => t.name === 'Agriculture' && t.total === 1) && r.data.suggestions.includes('Manufacturing'), r.data);
+  r = await owner('GET', '/customers?businessType=Agriculture');
+  check('filter customers by business type', r.data.customers.length === 1 && r.data.customers[0].id === agroId, r.data.customers.map((c) => c.name));
+  r = await owner('PATCH', `/customers/${agroId}`, { type: 'individual' });
+  check('changing a business to an individual clears the type', r.data.business_type === null, r.data);
+  await owner('DELETE', `/customers/${agroId}`);
+  await owner('DELETE', `/customers/${musaId}`);
+
+  const invSettings = (await owner('GET', '/invoices/settings')).data;
+  r = await owner('PUT', '/invoices/settings', {
+    prefix: invSettings.prefix, defaultDueDays: invSettings.default_due_days, defaultTaxRate: Number(invSettings.default_tax_rate),
+    contactDetails: {
+      address: { value: '12 Aminu Kano Crescent, Wuse 2, Abuja', show: true },
+      instagram: { value: '@adafashion', show: true },
+      website: { value: 'adafashion.ng', show: true },
+      whatsapp: { value: '0803 123 4567', show: true },
+      facebook: { value: 'https://facebook.com/adafashionhouse', show: false },
+    },
+  });
+  check('save business address & social pages for invoices', r.status === 200, r.data);
+  r = await anon('GET', `/public/invoices/${token}`);
+  const shown = r.data.business?.contact || [];
+  check('the invoice link shows the ones ticked “show”, as working links', shown.find((c) => c.key === 'address')?.value.includes('Wuse 2') && shown.find((c) => c.key === 'instagram')?.href === 'https://instagram.com/adafashion' && shown.find((c) => c.key === 'website')?.href === 'https://adafashion.ng' && shown.find((c) => c.key === 'whatsapp')?.href === 'https://wa.me/2348031234567', shown);
+  check('…and hides the unticked one', !shown.some((c) => c.key === 'facebook'), shown.map((c) => c.key));
+  r = await owner('PUT', '/invoices/settings', { prefix: invSettings.prefix, defaultDueDays: invSettings.default_due_days, defaultTaxRate: Number(invSettings.default_tax_rate) });
+  r = await anon('GET', `/public/invoices/${token}`);
+  check('saving from an older screen (no contact details sent) keeps them', (r.data.business?.contact || []).length === 4, r.data.business?.contact);
 
   console.log('\nPayments (idempotency, locking, no overpayment)');
   const reqId = `req-${stamp}-1`;
@@ -1321,7 +1359,47 @@ try {
   r = await owner('POST', '/organization/holidays/national', { year: yearNow });
   check('…adding again changes nothing', r.data.added === 0);
   r = await owner('POST', '/organization/holidays', { date: `${yearNow}-04-03`, name: 'Good Friday' });
-  check('add a moving holiday', r.status === 201 && r.data.length === 7, r.data.length);
+  check('add a moving holiday (one day)', r.status === 201 && r.data.holidays.length === 7, r.data);
+  r = await staff('GET', '/notifications');
+  check('everyone is told when a holiday is added', r.data.items?.some((n) => n.type === 'holiday.added' && /Good Friday/.test(n.title)), r.data.items?.slice(0, 3).map((n) => n.title));
+
+  // Several days at once: "Christmas break" from a future date, 4 days
+  // starts 20+ days ahead, on dates clear of the fixed national holidays added above
+  const hb = new Date();
+  hb.setDate(hb.getDate() + 20);
+  const hd = (n) => { const d = new Date(hb); d.setDate(d.getDate() + n); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+  const fixed = ['01-01', '05-01', '06-12', '10-01', '12-25', '12-26', '04-03'];
+  while ([-1, 0, 1, 2, 3, 4].some((n) => fixed.includes(hd(n).slice(5)))) hb.setDate(hb.getDate() + 1);
+  const breakInDays = Math.round((new Date(`${hd(0)}T12:00:00`) - new Date(`${new Date().toISOString().slice(0, 10)}T12:00:00`)) / 86400000);
+  r = await owner('POST', '/organization/holidays', { startDate: hd(0), endDate: hd(3), name: 'Staff break' });
+  const breakId = r.data.id;
+  const listed = (await owner('GET', `/organization/holidays?year=${hd(0).slice(0, 4)}`)).data.find((h) => h.id === breakId);
+  check('a holiday over several days is saved as one holiday of 4 days', r.status === 201 && listed?.days === 4 && String(listed.end_date).slice(0, 10) === hd(3), listed);
+  const [[dayRows]] = await pool.query('SELECT COUNT(*) AS n FROM holidays WHERE organization_id = ? AND holiday_date BETWEEN ? AND ?', [orgId, hd(0), hd(3)]);
+  check('…every day in between is a holiday', Number(dayRows.n) === 4, dayRows);
+  r = await owner('POST', '/organization/holidays', { startDate: hd(2), endDate: hd(5), name: 'Overlap' });
+  check('…days that are already holidays are refused (and nothing is half-added)', r.status === 409, r.data);
+  r = await owner('POST', '/organization/holidays', { startDate: hd(3), endDate: hd(1), name: 'Backwards' });
+  check('…the last day can’t be before the first', r.status === 422 && r.data.errors?.endDate, r.data);
+  r = await owner('POST', '/organization/holidays', { startDate: hd(40), endDate: hd(80), name: 'Too long' });
+  check('…at most 31 days', r.status === 422, r.data);
+  r = await staff('GET', '/organization/holidays/upcoming');
+  check('everyone sees the next holidays on the dashboard', r.status === 200 && (breakInDays > 60 || r.data.upcoming.some((h) => h.id === breakId && h.days === 4 && h.inDays === breakInDays)), r.data);
+  // Day-before reminder, once
+  const { remindHolidaysStarting } = await import('../src/services/organizationService.js');
+  const sentFirst = await remindHolidaysStarting(hd(0));
+  const sentAgain = await remindHolidaysStarting(hd(0));
+  r = await staff('GET', '/notifications');
+  check('the day before, everyone gets a reminder (only once)', sentFirst >= 1 && sentAgain === 0 && r.data.items?.some((n) => n.type === 'holiday.reminder' && /Staff break/.test(n.title)), { sentFirst, sentAgain });
+  // Leave across the break: holiday days aren't taken from leave
+  const annualH = (await staff('GET', '/me/leave')).data.balances.find((b) => b.name === 'Annual leave');
+  r = await staff('POST', '/me/leave', { leaveTypeId: annualH.leaveTypeId, startDate: hd(-1), endDate: hd(4) });
+  const expectDays = [-1, 0, 1, 2, 3, 4].filter((n) => { const wd = new Date(`${hd(n)}T12:00:00`).getDay(); return wd !== 0 && wd !== 6 && (n < 0 || n > 3); }).length;
+  check('leave over the holiday only counts the non-holiday working days', r.data.days === expectDays || (expectDays === 0 && r.status === 422), { days: r.data.days, expectDays });
+  if (r.data.id) await staff('POST', `/me/leave/${r.data.id}/cancel`);
+  r = await owner('DELETE', `/organization/holidays/${breakId}`);
+  const [[leftRows]] = await pool.query('SELECT COUNT(*) AS n FROM holidays WHERE organization_id = ? AND holiday_date BETWEEN ? AND ?', [orgId, hd(0), hd(3)]);
+  check('removing it removes all its days', r.status === 200 && Number(leftRows.n) === 0, leftRows);
   r = await staff('POST', '/organization/holidays', { date: `${yearNow}-04-06`, name: 'Easter Monday' });
   check('staff cannot add holidays', r.status === 403);
   r = await staff('GET', `/organization/holidays?year=${yearNow}`);
@@ -1506,6 +1584,103 @@ try {
   // (the co-owner leaves again so the head counts further down stay the same)
   r = await owner('POST', `/employees/${coOwnerId}/exit`, {});
   check('only an owner can exit another owner (and does)', r.status === 200, r.data);
+
+  console.log('\nDaily reports');
+  const todayISO = today;
+  const dayBefore = (n) => { const d = new Date(`${todayISO}T12:00:00`); d.setDate(d.getDate() - n); return d.toISOString().slice(0, 10); };
+  const dailyFields = [
+    { id: 'done', label: 'What did you do today?', type: 'long', required: true },
+    { id: 'visits', label: 'Customers visited', type: 'number', required: true },
+    { id: 'target', label: 'Did you hit your target?', type: 'yesno' },
+    { id: 'mood', label: 'How was the day?', type: 'choice', options: ['Great', 'OK', 'Tough'] },
+  ];
+  r = await staff('POST', '/reports/forms', { title: 'Sneaky form', fields: dailyFields });
+  check('staff can’t set up report forms', r.status === 403, r.data);
+  r = await owner('POST', '/reports/forms', { title: 'Bad', fields: [{ id: 'x', label: 'Pick one', type: 'choice', options: ['Only'] }] });
+  check('a choice question needs at least two choices', r.status === 422, r.data);
+  r = await owner('POST', '/reports/forms', { title: 'Weekly', frequency: 'weekly', fields: dailyFields });
+  check('a weekly report needs its day', r.status === 422 && r.data.errors?.weekday, r.data);
+  r = await owner('POST', '/reports/forms', { title: 'Daily sales report', description: 'Before you leave each day', fields: dailyFields, startsOn: dayBefore(3) });
+  check('the owner sets up a daily report for everyone', r.status === 201 && r.data.fields.length === 4, r.data);
+  const salesForm = r.data.id;
+  r = await staff('GET', '/notifications');
+  check('…and everyone it’s for is told', r.data.items?.some((n) => n.type === 'report.form_created' && /Daily sales report/.test(n.title)), r.data.items?.slice(0, 3).map((n) => n.title));
+  r = await staff('GET', '/reports/mine');
+  check('“My reports” shows today’s report still to send', r.data.due.some((d) => d.formId === salesForm && d.date === todayISO && !d.submitted), r.data.due);
+  r = await staff('POST', `/reports/forms/${salesForm}/submit`, { answers: { visits: 'lots' } });
+  check('missing / wrong answers are pointed out', r.status === 422 && r.data.errors?.done && r.data.errors?.visits, r.data);
+  const sends = await Promise.all(Array.from({ length: 5 }, () => staff('POST', `/reports/forms/${salesForm}/submit`, { answers: { done: 'Visited Wuse market, closed 2 orders', visits: 4, target: 'yes', mood: 'Great' } })));
+  const [[reportRows]] = await pool.query('SELECT COUNT(*) AS n FROM report_submissions WHERE form_id = ? AND employee_id = ?', [salesForm, staffId]);
+  check('staff sends today’s report (5 clicks at once = one report)', sends.every((x) => x.status === 201) && Number(reportRows.n) === 1, { s: sends.map((x) => x.status), n: reportRows.n });
+  const staffReport = sends[0].data.id;
+  r = await staff('POST', `/reports/forms/${salesForm}/submit`, { answers: { done: 'Visited Wuse market, closed 3 orders', visits: 5, target: true } });
+  check('sending again the same day updates it', r.status === 201 && r.data.id === staffReport && r.data.answers.visits === 5 && r.data.answers.mood === undefined, r.data);
+  r = await staff('POST', `/reports/forms/${salesForm}/submit`, { date: dayBefore(1), answers: { done: 'Catching up on yesterday', visits: 2 } });
+  check('a missed day can be sent later, marked late', r.status === 201 && r.data.is_late === true, r.data);
+  r = await staff('POST', `/reports/forms/${salesForm}/submit`, { date: dayBefore(-1), answers: { done: 'Tomorrow', visits: 1 } });
+  check('…not for a future day', r.status === 422, r.data);
+  r = await staff('POST', `/reports/forms/${salesForm}/submit`, { date: dayBefore(10), answers: { done: 'Old', visits: 1 } });
+  check('…and not more than a week late', r.status === 422, r.data);
+  r = await staff('POST', `/reports/forms/${salesForm}/submit`, { date: dayBefore(5), answers: { done: 'Before the form', visits: 1 } });
+  check('…nor for days before the form started', r.status === 422, r.data);
+
+  // Who can read Chidi's report: himself, people above him, owners. Not HR or Finance.
+  r = await staff('GET', `/reports/${staffReport}`);
+  check('the person can read their report', r.status === 200 && r.data.answers.done.includes('3 orders') && r.data.fields.length === 4, r.data);
+  r = await sup('GET', `/reports/${staffReport}`);
+  check('their supervisor can read it', r.status === 200, r.status);
+  r = await owner('GET', `/reports/${staffReport}`);
+  check('an owner can read it', r.status === 200, r.status);
+  r = await hr('GET', `/reports/${staffReport}`);
+  check('HR (not above them) can’t', r.status === 404, r.status);
+  r = await fin('GET', `/reports/${staffReport}`);
+  check('…nor Finance', r.status === 404, r.status);
+
+  r = await owner('GET', `/reports/archive?month=${thisMonth}`);
+  const ownerFolders = r.data.departments || [];
+  const chidiFolder = ownerFolders.flatMap((d) => d.people.map((p) => ({ ...p, dept: d.name }))).find((p) => p.id === staffId);
+  check('the folders: month → department → person → each day’s report', chidiFolder && chidiFolder.reports.length === 2 && chidiFolder.dept === 'Sales', chidiFolder);
+  check('…and people who owed reports but sent none show what they missed', ownerFolders.some((d) => d.people.some((p) => p.id !== staffId && p.missed > 0)), ownerFolders.map((d) => d.people.map((p) => [p.name, p.reports.length, p.missed])));
+  r = await sup('GET', `/reports/archive?month=${thisMonth}`);
+  const supPeople = (r.data.departments || []).flatMap((d) => d.people.map((p) => p.id));
+  const [[dayoRow]] = await pool.query("SELECT id FROM employees WHERE organization_id = ? AND first_name = 'Dayo'", [orgId]);
+  check('a supervisor’s folders hold only their line (team, people under them, themselves)', supPeople.includes(staffId) && supPeople.every((id) => [staffId, supId, dayoRow.id].includes(id)), supPeople);
+  r = await hr('GET', `/reports/archive?month=${thisMonth}`);
+  check('HR’s folders don’t include Chidi', !(r.data.departments || []).some((d) => d.people.some((p) => p.id === staffId)), r.data.departments);
+  r = await owner('GET', `/reports/archive?month=${thisMonth}&q=${encodeURIComponent('Wuse market')}`);
+  check('search by words in the reports', r.data.total === 1, r.data.total);
+  r = await owner('GET', `/reports/missing?date=${todayISO}`);
+  check('who hasn’t sent today’s report (names only)', r.data.missing.some((m) => m.employeeId === supId) && !r.data.missing.some((m) => m.employeeId === staffId), r.data.missing);
+  r = await staff('GET', `/reports/missing?date=${todayISO}`);
+  check('…staff see only people below them (Dayo reports to Chidi), never above', r.data.missing.every((m) => m.employeeId === dayoRow.id), r.data.missing);
+  r = await owner('GET', `/reports/export?month=${thisMonth}&formId=${salesForm}`);
+  const csvText = r.text || '';
+  check('export a month to a spreadsheet (CSV)', /Date,Name,Department,Sent late,What did you do today\?/.test(csvText) && csvText.includes('Chidi'), csvText.slice(0, 200));
+
+  // A report for one department only
+  const [[otherDept]] = await pool.query("SELECT id FROM departments WHERE organization_id = ? AND name <> 'Sales' LIMIT 1", [orgId]);
+  if (otherDept) {
+    r = await owner('POST', '/reports/forms', { title: 'Warehouse stock count', audience: 'departments', departmentIds: [otherDept.id], fields: [{ id: 'count', label: 'Items counted', type: 'number', required: true }] });
+    const stockForm = r.data.id;
+    r = await staff('POST', `/reports/forms/${stockForm}/submit`, { answers: { count: 3 } });
+    check('a report for another department can’t be sent by Chidi', r.status === 403, r.data);
+    r = await owner('DELETE', `/reports/forms/${stockForm}`);
+    check('a form with no reports is deleted', r.data.removed === true, r.data);
+  }
+  // Morning reminder for yesterday's missed report (the form started 3 days ago)
+  const { remindMissed } = await import('../src/services/reportService.js');
+  await pool.query('DELETE FROM report_submissions WHERE form_id = ? AND report_date = ?', [salesForm, dayBefore(1)]);
+  const reminded = await remindMissed(dayBefore(1));
+  r = await staff('GET', '/notifications');
+  const supBell = await sup('GET', '/notifications');
+  check('next morning: whoever missed a report is reminded', reminded >= 1 && r.data.items?.some((n) => n.type === 'report.missed'), { reminded });
+  check('…and their supervisor gets one line for the team', supBell.data.items?.some((n) => n.type === 'report.team_missed'), supBell.data.items?.slice(0, 3).map((n) => n.title));
+  r = await owner('DELETE', `/reports/forms/${salesForm}`);
+  check('a form with reports is switched off instead of deleted (reports kept)', r.data.paused === true, r.data);
+  r = await staff('POST', `/reports/forms/${salesForm}/submit`, { answers: { done: 'x', visits: 1 } });
+  check('…and can’t be sent any more', r.status === 409, r.data);
+  r = await small('GET', '/reports/forms');
+  check('Starter plan: daily reports need Business or Enterprise', r.status === 403 && r.data.code === 'PLAN_UPGRADE_REQUIRED', r.data);
 
   console.log('\nProjects & tasks with several people');
   r = await sup('GET', '/projects/groups');

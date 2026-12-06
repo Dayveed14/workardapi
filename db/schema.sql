@@ -303,6 +303,7 @@ CREATE TABLE IF NOT EXISTS customers (
   type                  ENUM('individual','business') NOT NULL DEFAULT 'individual',
   name                  VARCHAR(160) NOT NULL,
   contact_person        VARCHAR(120) NULL,
+  business_type         VARCHAR(80)  NULL,          -- businesses only: Retail, Manufacturing… or their own
   email                 VARCHAR(190) NULL,
   phone                 VARCHAR(30)  NULL,
   address               VARCHAR(255) NULL,
@@ -359,6 +360,9 @@ CREATE TABLE IF NOT EXISTS invoice_settings (
   account_name      VARCHAR(160) NULL,
   account_number    VARCHAR(20)  NULL,
   footer_note       VARCHAR(500) NULL,
+  -- Business address, phone, website & social pages printed on invoices, each with "show it":
+  -- {"address":{"value":"12 Aminu Kano Cres, Wuse 2, Abuja","show":true},"instagram":{"value":"okaforltd","show":true},…}
+  contact_details   JSON NULL,
   updated_at        DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   CONSTRAINT fk_invset_org FOREIGN KEY (organization_id) REFERENCES organizations(id) ON DELETE CASCADE
 ) ENGINE=InnoDB;
@@ -930,8 +934,13 @@ CREATE TABLE IF NOT EXISTS holidays (
   organization_id  BIGINT UNSIGNED NOT NULL,
   holiday_date     DATE NOT NULL,
   name             VARCHAR(120) NOT NULL,
+  -- A holiday over several days = one row per day sharing group_id (the first day's id).
+  -- Single days: group_id NULL. reminded_at: the day-before reminder went out (first day's row).
+  group_id         BIGINT UNSIGNED NULL,
+  reminded_at      DATETIME NULL,
   created_at       DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   UNIQUE KEY uq_holiday_day (organization_id, holiday_date),
+  KEY idx_holiday_group (group_id),
   CONSTRAINT fk_holiday_org FOREIGN KEY (organization_id) REFERENCES organizations(id) ON DELETE CASCADE
 ) ENGINE=InnoDB;
 
@@ -1558,4 +1567,55 @@ CREATE TABLE IF NOT EXISTS attendance_schedule_requests (
   CONSTRAINT fk_asr_org FOREIGN KEY (organization_id) REFERENCES organizations(id) ON DELETE CASCADE,
   CONSTRAINT fk_asr_employee FOREIGN KEY (employee_id) REFERENCES employees(id) ON DELETE CASCADE,
   CONSTRAINT fk_asr_reviewer FOREIGN KEY (reviewed_by) REFERENCES users(id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ============================================================
+-- DAILY REPORTS (Business & Enterprise plans)
+-- The owner (or anyone with reports.manage) builds a report form; the people it's for fill it
+-- in on their due days. Every submission is filed under the person, the date, their department
+-- and the month: Reports → December 2026 → Sales → Chidi Eze → Fri 4 Dec.
+-- Who can read a person's reports: themselves, everyone above them in the reporting line,
+-- and owners (services/reportService.js).
+-- ============================================================
+
+CREATE TABLE IF NOT EXISTS report_forms (
+  id              BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  organization_id BIGINT UNSIGNED NOT NULL,
+  title           VARCHAR(120) NOT NULL,
+  description     VARCHAR(500) NULL,
+  -- [{"id":"f1","label":"What did you do today?","type":"long","required":true,"options":[]}, …]
+  -- types: short, long, number, yesno, choice, file
+  fields          JSON NOT NULL,
+  frequency       ENUM('daily','weekly') NOT NULL DEFAULT 'daily', -- daily = each person's working days
+  weekday         TINYINT UNSIGNED NULL,                           -- weekly: ISO weekday (Mon = 1 … Sun = 7)
+  audience        ENUM('all','departments') NOT NULL DEFAULT 'all',
+  department_ids  JSON NULL,                                       -- audience = departments: [3, 5]
+  is_active       TINYINT(1) NOT NULL DEFAULT 1,                   -- paused/removed forms keep their reports
+  starts_on       DATE NOT NULL,                                   -- nobody is chased for days before this
+  created_by      BIGINT UNSIGNED NULL,
+  created_at      DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at      DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  KEY idx_rform_org (organization_id, is_active),
+  CONSTRAINT fk_rform_org FOREIGN KEY (organization_id) REFERENCES organizations(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS report_submissions (
+  id              BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  organization_id BIGINT UNSIGNED NOT NULL,
+  form_id         BIGINT UNSIGNED NOT NULL,
+  employee_id     BIGINT UNSIGNED NOT NULL,
+  department_id   BIGINT UNSIGNED NULL,      -- their department when they submitted (for the folders)
+  report_date     DATE NOT NULL,             -- the day the report is for
+  answers         JSON NOT NULL,             -- {"f1":"Visited 4 customers…","f2":3,"f3":{"url":"…","name":"photo.jpg"}}
+  answers_text    TEXT NULL,                 -- the answers as plain text, for search
+  is_late         TINYINT(1) NOT NULL DEFAULT 0, -- sent after the day it's for
+  submitted_by    BIGINT UNSIGNED NULL,
+  submitted_at    DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at      DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  UNIQUE KEY uq_report_day (form_id, employee_id, report_date),
+  KEY idx_rsub_org_date (organization_id, report_date),
+  KEY idx_rsub_employee (employee_id, report_date),
+  CONSTRAINT fk_rsub_org FOREIGN KEY (organization_id) REFERENCES organizations(id) ON DELETE CASCADE,
+  CONSTRAINT fk_rsub_form FOREIGN KEY (form_id) REFERENCES report_forms(id) ON DELETE CASCADE,
+  CONSTRAINT fk_rsub_employee FOREIGN KEY (employee_id) REFERENCES employees(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

@@ -90,3 +90,9 @@ export async function findContext(userId, orgId, db = pool) {
     ),
   };
 }
+
+// Everyone who can log in to this company (for company-wide notifications)
+export async function activeUserIds(orgId, db = pool) {
+  const [rows] = await db.query("SELECT user_id FROM memberships WHERE organization_id = ? AND status = 'active'", [orgId]);
+  return rows.map((r) => r.user_id);
+}

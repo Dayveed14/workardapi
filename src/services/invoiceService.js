@@ -70,7 +70,37 @@ function pickBank(settings) {
     accountName: settings.account_name,
     accountNumber: settings.account_number,
     footerNote: settings.footer_note,
+    contact: invoiceContact(settings.contact_details),
   };
+}
+
+// ---------- Business address & social pages on invoices ----------
+// Only the ones filled in AND ticked "show". Handles or full links both work.
+const CONTACT_LINKS = {
+  address: { label: 'Address' },
+  phone: { label: 'Phone', href: (v) => `tel:${v.replace(/[^\d+]/g, '')}` },
+  email: { label: 'Email', href: (v) => `mailto:${v}` },
+  website: { label: 'Website', href: (v) => (/^https?:\/\//i.test(v) ? v : `https://${v}`) },
+  instagram: { label: 'Instagram', base: 'https://instagram.com/' },
+  facebook: { label: 'Facebook', base: 'https://facebook.com/' },
+  x: { label: 'X', base: 'https://x.com/' },
+  linkedin: { label: 'LinkedIn', base: 'https://linkedin.com/company/' },
+  tiktok: { label: 'TikTok', base: 'https://tiktok.com/@' },
+  whatsapp: { label: 'WhatsApp', href: (v) => `https://wa.me/${v.replace(/\D/g, '').replace(/^0/, '234')}` },
+};
+
+export function invoiceContact(raw) {
+  const details = typeof raw === 'string' ? JSON.parse(raw) : raw || {};
+  return Object.entries(CONTACT_LINKS)
+    .filter(([key]) => details[key]?.value && details[key].show !== false)
+    .map(([key, info]) => {
+      const value = details[key].value.trim();
+      let href = info.href ? info.href(value) : null;
+      if (info.base) href = /^https?:\/\//i.test(value) ? value : info.base + value.replace(/^@/, '');
+      // what to print: a handle shows as @handle, a full link as its short form
+      const text = info.base ? (/^https?:\/\//i.test(value) ? value.replace(/^https?:\/\/(www\.)?/i, '') : `@${value.replace(/^@/, '')}`) : value;
+      return { key, label: info.label, value: text, href };
+    });
 }
 
 // ---------- Creating & editing ----------

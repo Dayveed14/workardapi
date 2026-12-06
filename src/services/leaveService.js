@@ -6,6 +6,8 @@ import { toDateString, countWorkingDays } from '../utils/dates.js';
 import { notify, notifyEmployees, reviewersFor } from './notificationService.js';
 import { withTransaction } from '../config/db.js';
 import * as employeeModel from '../models/employeeModel.js';
+import * as holidayModel from '../models/holidayModel.js';
+import { parseDate } from '../utils/dates.js';
 import AppError from '../utils/AppError.js';
 
 function requireEmployee(auth) {
@@ -47,8 +49,10 @@ export async function requestLeave(auth, { leaveTypeId, startDate, endDate, reas
     throw new AppError(422, 'Split leave that crosses into a new year into two requests', { endDate: 'Must be in the same year' });
   }
 
-  const days = countWorkingDays(startDate, endDate);
-  if (days === 0) throw new AppError(422, 'Those dates fall on a weekend', { startDate: 'Choose working days' });
+  // Weekends and company holidays inside the dates aren't taken from your leave
+  const holidays = (await holidayModel.datesInRange(auth.orgId, startDate, endDate)).filter((d) => ![0, 6].includes(parseDate(String(d).slice(0, 10)).getDay()));
+  const days = countWorkingDays(startDate, endDate) - holidays.length;
+  if (days <= 0) throw new AppError(422, 'Those dates are all weekends or holidays', { startDate: 'Choose working days' });
 
   // Checked and saved one at a time for this person (row lock), so two requests sent at
   // the same moment can't both pass the overlap or balance check

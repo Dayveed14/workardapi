@@ -79,6 +79,17 @@ export const invoiceSettingsSchema = z.object({
     z.string().trim().regex(/^\d{10}$/, 'Enter a 10-digit account number').nullable().optional()
   ),
   footerNote: optionalText(500),
+  // Business address, phone, website & social pages (each: what to print + whether to show it)
+  contactDetails: z
+    .object(
+      Object.fromEntries(
+        ['address', 'phone', 'email', 'website', 'instagram', 'facebook', 'x', 'linkedin', 'tiktok', 'whatsapp'].map((k) => [
+          k,
+          z.object({ value: z.string().trim().max(k === 'address' ? 255 : 160).optional().default(''), show: z.boolean().optional().default(true) }).optional(),
+        ])
+      )
+    )
+    .optional(),
 });
 
 // ---------- Branding ----------

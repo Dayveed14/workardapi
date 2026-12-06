@@ -13,6 +13,10 @@ import * as employeeModel from '../models/employeeModel.js';
 import * as auditModel from '../models/auditModel.js';
 import AppError from '../utils/AppError.js';
 import * as holidayModel from '../models/holidayModel.js';
+import { withTransaction } from '../config/db.js';
+import { parseDate, toDateString } from '../utils/dates.js';
+import { notify } from './notificationService.js';
+import * as membershipModel from '../models/membershipModel.js';
 import { checkCanAddBranch } from './planLimitService.js';
 
 // Called once when a company signs up: default roles, leave types and a first branch.
@@ -177,11 +181,49 @@ export async function listHolidays(orgId, year) {
   return holidayModel.listForYear(orgId, year);
 }
 
-export async function addHoliday(auth, { date, name }) {
-  const added = await holidayModel.add(auth.orgId, { date, name });
-  if (!added) throw new AppError(409, 'That date is already a holiday', { date: 'Already a holiday' });
-  await auditModel.log({ orgId: auth.orgId, userId: auth.userId, action: 'holiday.added', details: `${name} (${date})` });
-  return holidayModel.listForYear(auth.orgId, Number(date.slice(0, 4)));
+// One day or several (e.g. "Christmas break", 24 Dec – 2 Jan). Every day in between is a
+// holiday: nobody is marked absent, and the days aren't taken from anyone's leave.
+// Everyone is told in the bell; a reminder goes out the day before (schedulerService).
+const MAX_HOLIDAY_DAYS = 31;
+
+export async function addHoliday(auth, { startDate, endDate, name }) {
+  const dates = [];
+  for (let d = parseDate(startDate); toDateString(d) <= endDate; d.setDate(d.getDate() + 1)) dates.push(toDateString(d));
+  if (dates.length > MAX_HOLIDAY_DAYS) {
+    throw new AppError(422, `A holiday can be at most ${MAX_HOLIDAY_DAYS} days`, { endDate: `At most ${MAX_HOLIDAY_DAYS} days` });
+  }
+  const id = await withTransaction(async (db) => {
+    const taken = await holidayModel.takenDates(auth.orgId, dates, db);
+    if (taken.length) {
+      const which = taken.map((d) => formatShortDate(d)).join(', ');
+      throw new AppError(409, `Already a holiday: ${which}`, { startDate: `Already a holiday: ${which}` });
+    }
+    return holidayModel.addDays(auth.orgId, { dates, name }, db);
+  });
+  const when = describeHolidayDates(startDate, endDate);
+  await auditModel.log({ orgId: auth.orgId, userId: auth.userId, action: 'holiday.added', details: `${name} (${when})` });
+  await tellEveryone(auth.orgId, {
+    type: 'holiday.added',
+    title: `Holiday: ${name}`,
+    body: `${when}${dates.length > 1 ? ` · ${dates.length} days` : ''}. Enjoy the break!`,
+    link: '/dashboard',
+    actorUserId: auth.userId,
+  });
+  return { id, holidays: await holidayModel.listForYear(auth.orgId, Number(startDate.slice(0, 4))) };
+}
+
+// "Thu 24 Dec" or "Thu 24 Dec – Sat 2 Jan"
+export function describeHolidayDates(start, end) {
+  return start === end ? formatShortDate(start) : `${formatShortDate(start)} – ${formatShortDate(end)}`;
+}
+function formatShortDate(date) {
+  return parseDate(String(date).slice(0, 10)).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' });
+}
+
+// Bell for everyone in the company
+export async function tellEveryone(orgId, note) {
+  const userIds = await membershipModel.activeUserIds(orgId);
+  await notify(orgId, userIds, note);
 }
 
 export async function addNationalHolidays(auth, year) {
@@ -190,9 +232,56 @@ export async function addNationalHolidays(auth, year) {
     if (await holidayModel.add(auth.orgId, { date: `${year}-${day}`, name })) added += 1;
   }
   await auditModel.log({ orgId: auth.orgId, userId: auth.userId, action: 'holiday.added', details: `${added} national holidays for ${year}` });
+  if (added) {
+    await tellEveryone(auth.orgId, {
+      type: 'holiday.added',
+      title: `${added} public holiday${added === 1 ? '' : 's'} added for ${year}`,
+      body: 'See them in Settings → Holidays. You’ll get a reminder the day before each one.',
+      link: '/dashboard',
+      actorUserId: auth.userId,
+    });
+  }
   return { added, holidays: await holidayModel.listForYear(auth.orgId, year) };
 }
 
 export async function removeHoliday(auth, id) {
-  await holidayModel.remove(auth.orgId, id);
+  const holiday = await holidayModel.findGroup(auth.orgId, id);
+  if (!holiday) throw new AppError(404, 'Holiday not found');
+  await holidayModel.remove(auth.orgId, id); // all its days
+  await auditModel.log({ orgId: auth.orgId, userId: auth.userId, action: 'holiday.removed', details: `${holiday.name} (${describeHolidayDates(holiday.start_date, holiday.end_date)})` });
+}
+
+// Day-before reminders, from the daily jobs. Each holiday is reminded once (claimReminder).
+export async function remindHolidaysStarting(tomorrow) {
+  let sent = 0;
+  for (const h of await holidayModel.startingOn(tomorrow)) {
+    if (!(await holidayModel.claimReminder(h.id))) continue;
+    await tellEveryone(h.organization_id, {
+      type: 'holiday.reminder',
+      title: `Tomorrow: ${h.name}`,
+      body: `${describeHolidayDates(h.start_date, h.end_date)}${h.days > 1 ? ` · ${h.days} days` : ''}. No need to clock in.`,
+      link: '/dashboard',
+    });
+    sent += 1;
+  }
+  return sent;
+}
+
+// Dashboard card: a holiday today, and the next ones within 60 days
+export async function holidaySummary(orgId, today = toDateString()) {
+  const list = await holidayModel.upcoming(orgId, today, 60);
+  const daysUntil = (d) => Math.round((parseDate(String(d).slice(0, 10)) - parseDate(today)) / 86400000);
+  const shaped = list.map((h) => ({
+    id: h.id,
+    name: h.name,
+    startDate: h.start_date,
+    endDate: h.end_date,
+    days: h.days,
+    when: describeHolidayDates(h.start_date, h.end_date),
+    inDays: Math.max(0, daysUntil(h.start_date)),
+  }));
+  return {
+    today: shaped.find((h) => h.startDate <= today && h.endDate >= today) || null,
+    upcoming: shaped.filter((h) => h.startDate > today),
+  };
 }

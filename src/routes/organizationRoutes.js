@@ -42,6 +42,7 @@ router.delete('/teams/:id', manage, orgController.deleteTeam);
 
 // Public holidays   everyone can see them; only managers of the organisation change them
 router.get('/holidays', validate(holidayYearSchema, 'query'), orgController.holidays);
+router.get('/holidays/upcoming', orgController.upcomingHolidays); // dashboard card (everyone)
 router.post('/holidays', manage, validate(holidaySchema), orgController.addHoliday);
 router.post('/holidays/national', manage, validate(nationalHolidaysSchema), orgController.addNationalHolidays);
 router.delete('/holidays/:id', manage, orgController.removeHoliday);

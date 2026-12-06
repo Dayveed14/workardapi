@@ -239,8 +239,11 @@ export async function getToday(auth) {
   const today = toDateString();
   const record = await attendanceModel.findForDay(me.id, today);
   const since = new Date(Date.now() - EXPLAIN_HOURS * 3600 * 1000);
+  const [holidayToday] = await holidayModel.upcoming(auth.orgId, today, 0);
   return {
     record,
+    // A company holiday today (nobody is marked absent; clocking in is still allowed for people working it)
+    holiday: holidayToday && String(holidayToday.start_date).slice(0, 10) <= today ? holidayToday.name : null,
     schedule,
     scheduleSource: personalSchedule ? 'personal' : 'organization',
     // Is today one of this person's working days? (their own schedule first, then the company's)

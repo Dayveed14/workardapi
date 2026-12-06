@@ -6,6 +6,7 @@ const EDITABLE = {
   type: 'type',
   name: 'name',
   contactPerson: 'contact_person',
+  businessType: 'business_type',
   email: 'email',
   phone: 'phone',
   address: 'address',
@@ -103,14 +104,18 @@ export async function findById(orgId, id, db = pool) {
 }
 
 // archived: false (default) → only active customers; true → only archived ones
-export async function list(orgId, scope, { search, stage, assignedEmployeeId, archived = false, limit, offset }, db = pool) {
+export async function list(orgId, scope, { search, stage, assignedEmployeeId, businessType, archived = false, limit, offset }, db = pool) {
   const where = ['c.organization_id = ?', scope.sql, archived ? 'c.archived_at IS NOT NULL' : 'c.archived_at IS NULL'];
   const params = [orgId, ...scope.params];
 
   if (search) {
-    where.push('(c.name LIKE ? OR c.email LIKE ? OR c.phone LIKE ? OR c.contact_person LIKE ?)');
+    where.push('(c.name LIKE ? OR c.email LIKE ? OR c.phone LIKE ? OR c.contact_person LIKE ? OR c.business_type LIKE ?)');
     const like = `%${search}%`;
-    params.push(like, like, like, like);
+    params.push(like, like, like, like, like);
+  }
+  if (businessType) {
+    where.push('c.business_type = ?');
+    params.push(businessType);
   }
   if (stage) {
     where.push('c.stage = ?');
@@ -190,4 +195,13 @@ export async function remove(orgId, id, db = pool) {
     [orgId, id]
   );
   await db.query('DELETE FROM customers WHERE organization_id = ? AND id = ?', [orgId, id]);
+}
+
+// Business types this company already uses (for the filter and the suggestions)
+export async function businessTypes(orgId, db = pool) {
+  const [rows] = await db.query(
+    "SELECT business_type AS name, COUNT(*) AS total FROM customers WHERE organization_id = ? AND business_type IS NOT NULL AND business_type <> '' GROUP BY business_type ORDER BY business_type",
+    [orgId]
+  );
+  return rows.map((r) => ({ name: r.name, total: Number(r.total) }));
 }

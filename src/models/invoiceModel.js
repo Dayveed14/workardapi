@@ -28,6 +28,10 @@ export async function updateSettings(orgId, data, db = pool) {
       orgId,
     ]
   );
+  // Sent by the settings form since this was added; older screens leave it as it is
+  if (data.contactDetails !== undefined) {
+    await db.query('UPDATE invoice_settings SET contact_details = ? WHERE organization_id = ?', [JSON.stringify(data.contactDetails), orgId]);
+  }
 }
 
 // Gives out the next invoice number, e.g. "INV-0007".

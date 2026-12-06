@@ -20,6 +20,7 @@ const manage = requirePermission('customers.manage');
 router.get('/', view, validate(listCustomersSchema, 'query'), customerController.list);
 // Every customer's name (for the invoice form)   only for people who create invoices
 router.get('/options', requirePermission('invoices.manage'), customerController.options);
+router.get('/business-types', view, customerController.businessTypes);
 router.get('/sales', view, validate(salesQuerySchema, 'query'), customerController.sales);
 router.get('/follow-ups', view, customerController.followUps);
 router.get('/assigned-to-me', view, customerController.assignedToMe);

@@ -71,7 +71,11 @@ export const auditLogs = asyncHandler(async (req, res) => {
 export const holidays = asyncHandler(async (req, res) => {
   res.json(await organizationService.listHolidays(req.auth.orgId, req.validatedQuery.year));
 });
-// POST /api/organization/holidays  { date, name }
+// GET /api/organization/holidays/upcoming   { today, upcoming: [...] }
+export const upcomingHolidays = asyncHandler(async (req, res) => {
+  res.json(await organizationService.holidaySummary(req.auth.orgId));
+});
+// POST /api/organization/holidays  { startDate, endDate, name }  (or { date, name } for one day)
 export const addHoliday = asyncHandler(async (req, res) => {
   res.status(201).json(await organizationService.addHoliday(req.auth, req.body));
 });

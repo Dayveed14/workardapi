@@ -9,6 +9,8 @@ import { generateRecurringTasks } from './taskService.js';
 import { sendEmail, taskDigestEmail } from './emailService.js';
 import { env } from '../config/env.js';
 import { toDateString } from '../utils/dates.js';
+import { remindHolidaysStarting } from './organizationService.js';
+import { remindMissed } from './reportService.js';
 
 // ============================================================
 // DAILY JOBS
@@ -77,6 +79,18 @@ export async function runDailyJobs(now = new Date()) {
   const wentLive = await blogModel.wentLiveSince(lastBlogCheck);
   lastBlogCheck = now;
   if (wentLive) result.websiteRebuild = requestRebuild('scheduled blog post went live');
+
+  // Holidays starting tomorrow → everyone gets a reminder (once per holiday)
+  const tomorrow = new Date(now);
+  tomorrow.setDate(tomorrow.getDate() + 1);
+  result.holidayReminders = await remindHolidaysStarting(toDateString(tomorrow));
+
+  // Reports nobody sent yesterday → a reminder to each person + one line to their manager (once a day)
+  const yesterday = new Date(now);
+  yesterday.setDate(yesterday.getDate() - 1);
+  if (now.getHours() >= 7 && (await claimToday('report_reminders', today))) {
+    result.reportReminders = await remindMissed(toDateString(yesterday));
+  }
 
   const weekday = now.getDay();
   const isWorkingDay = weekday !== 0 && weekday !== 6;

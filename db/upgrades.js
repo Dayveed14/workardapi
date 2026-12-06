@@ -15,6 +15,15 @@ async function addColumn(conn, table, column, definition) {
   if (!rows.length) await conn.query(`ALTER TABLE \`${table}\` ADD COLUMN \`${column}\` ${definition}`);
 }
 
+// Adds an index if it isn't there yet
+async function addIndex(conn, table, name, columns) {
+  const [rows] = await conn.query(
+    'SELECT 1 FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND INDEX_NAME = ? LIMIT 1',
+    [table, name]
+  );
+  if (!rows.length) await conn.query(`ALTER TABLE ${table} ADD KEY ${name} (${columns})`);
+}
+
 export async function runUpgrades(conn) {
   // Sales: customers can be marked as a lost deal
   await conn.query("ALTER TABLE customers MODIFY stage ENUM('lead','prospect','customer','lost','inactive') NOT NULL DEFAULT 'lead'");
@@ -72,4 +81,15 @@ export async function runUpgrades(conn) {
   // CRM: archive a customer (hidden from lists, history kept) instead of deleting one that has invoices
   await addColumn(conn, 'customers', 'archived_at', 'DATETIME NULL AFTER notes');
   await addColumn(conn, 'customers', 'archived_by', 'BIGINT UNSIGNED NULL AFTER archived_at');
+
+  // CRM: what kind of business a business customer is
+  await addColumn(conn, 'customers', 'business_type', 'VARCHAR(80) NULL AFTER contact_person');
+
+  // Invoices: business address & social pages
+  await addColumn(conn, 'invoice_settings', 'contact_details', 'JSON NULL AFTER footer_note');
+
+  // Holidays over several days (one row per day, grouped) + day-before reminder
+  await addColumn(conn, 'holidays', 'group_id', 'BIGINT UNSIGNED NULL AFTER name');
+  await addColumn(conn, 'holidays', 'reminded_at', 'DATETIME NULL AFTER group_id');
+  await addIndex(conn, 'holidays', 'idx_holiday_group', 'group_id');
 }

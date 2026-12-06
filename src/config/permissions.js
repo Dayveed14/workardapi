@@ -76,6 +76,10 @@ export const PERMISSIONS = [
   { key: 'requests.approve', module: 'Staff requests', label: 'Approve salary advances & loans (when there is no line manager)', scoped: true },
   { key: 'feedback.manage', module: 'Staff requests', label: 'Read & reply to staff feedback, complaints and suggestions', scoped: false },
 
+  // Daily reports   the owner decides who else may set up report forms. Reading a person's
+  // reports is NOT a permission: only themselves, their reporting line and owners can.
+  { key: 'reports.manage', module: 'Daily reports', label: 'Set up daily report forms & see who has submitted', scoped: false },
+
   { key: 'organization.manage', module: 'Settings', label: 'Manage branches, departments, teams & leave types', scoped: false },
   { key: 'roles.manage', module: 'Settings', label: 'Manage roles & assign roles', scoped: false },
   { key: 'audit.view', module: 'Settings', label: 'View activity log', scoped: false },

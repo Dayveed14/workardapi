@@ -237,3 +237,44 @@ export async function bossesOf(orgId, employeeId, db = pool) {
 export async function lockForUpdate(orgId, id, db) {
   await db.query('SELECT id FROM employees WHERE organization_id = ? AND id = ? FOR UPDATE', [orgId, id]);
 }
+
+// Everyone below this employee in the reporting line: people who report to them, people
+// in teams they supervise, and so on down (the opposite of bossesOf)
+export async function reportsUnder(orgId, employeeId, db = pool) {
+  const below = new Set();
+  let level = [employeeId];
+  for (let depth = 0; depth < 15 && level.length; depth += 1) {
+    const [rows] = await db.query(
+      `SELECT e.id FROM employees e
+         LEFT JOIN teams t ON t.id = e.team_id AND t.organization_id = e.organization_id
+        WHERE e.organization_id = ? AND (e.manager_id IN (?) OR t.supervisor_employee_id IN (?))`,
+      [orgId, level, level]
+    );
+    level = rows.map((r) => r.id).filter((id) => id !== employeeId && !below.has(id));
+    level.forEach((id) => below.add(id));
+  }
+  return below;
+}
+
+// Who's who for the report folders: active staff with department names
+export async function directory(orgId, db = pool) {
+  const [rows] = await db.query(
+    `SELECT e.id, e.first_name, e.last_name, e.job_title, e.photo_url, e.user_id, e.department_id, e.status,
+            d.name AS department_name
+       FROM employees e LEFT JOIN departments d ON d.id = e.department_id
+      WHERE e.organization_id = ?`,
+    [orgId]
+  );
+  return rows;
+}
+
+// A person's line manager and the supervisor of their team
+export async function lineOf(orgId, employeeId, db = pool) {
+  const [rows] = await db.query(
+    `SELECT e.manager_id, t.supervisor_employee_id FROM employees e
+       LEFT JOIN teams t ON t.id = e.team_id AND t.organization_id = e.organization_id
+      WHERE e.organization_id = ? AND e.id = ?`,
+    [orgId, employeeId]
+  );
+  return rows;
+}

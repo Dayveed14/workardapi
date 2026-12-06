@@ -90,3 +90,8 @@ export const restore = asyncHandler(async (req, res) => {
 export const remove = asyncHandler(async (req, res) => {
   res.json(await customerService.deleteCustomer(req.auth, req.params.id));
 });
+
+// GET /api/customers/business-types   { used: [{ name, total }], suggestions: [...] }
+export const businessTypes = asyncHandler(async (req, res) => {
+  res.json(await customerService.businessTypes(req.auth));
+});

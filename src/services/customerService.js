@@ -126,7 +126,24 @@ export async function listOptions(orgId) {
   return customerModel.options(orgId);
 }
 
+// Business type only applies to businesses
+function withBusinessType(data, type) {
+  return type === 'individual' ? { ...data, businessType: null } : data;
+}
+
+// Business types already used in this company + common ones (for the picker and the filter)
+export const COMMON_BUSINESS_TYPES = [
+  'Retail', 'Wholesale & distribution', 'Manufacturing', 'Hospitality', 'Logistics', 'Agriculture', 'Construction',
+  'Real estate', 'Health', 'Education', 'Professional services', 'Technology', 'Finance', 'Oil & gas', 'NGO', 'Government', 'Other',
+];
+export async function businessTypes(auth) {
+  const used = await customerModel.businessTypes(auth.orgId);
+  const names = new Set(used.map((u) => u.name));
+  return { used, suggestions: [...used.map((u) => u.name), ...COMMON_BUSINESS_TYPES.filter((t) => !names.has(t))] };
+}
+
 export async function createCustomer(auth, data) {
+  data = withBusinessType(data, data.type);
   // No one chosen → the person creating it handles it
   const requested = data.assignedEmployeeId || auth.employee?.id || null;
   const assignedEmployeeId = await resolveAssignee(auth, requested);
@@ -140,7 +157,9 @@ export async function createCustomer(auth, data) {
 
 export async function updateCustomer(auth, id, data) {
   const customer = await getCustomerOrFail(auth, 'customers.manage', id);
-  const { stage, assignedEmployeeId: requestedAssignee, ...changes } = data;
+  const { stage, assignedEmployeeId: requestedAssignee, ...rest } = data;
+  const changes = withBusinessType(rest, rest.type || customer.type);
+  if ((rest.type || customer.type) === 'individual' && customer.business_type === null) delete changes.businessType;
 
   await customerModel.update(auth.orgId, id, changes);
 
