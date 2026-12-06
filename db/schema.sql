@@ -1774,3 +1774,33 @@ CREATE TABLE IF NOT EXISTS phone_ledger (
   KEY idx_ledger_org (organization_id, created_at),
   CONSTRAINT fk_ledger_org FOREIGN KEY (organization_id) REFERENCES organizations(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Emails a super admin sent to someone who asked for a demo (the request's history)
+CREATE TABLE IF NOT EXISTS demo_messages (
+  id               BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  demo_request_id  BIGINT UNSIGNED NOT NULL,
+  sent_by          BIGINT UNSIGNED NULL,          -- the super admin's user id (replies go to their email)
+  subject          VARCHAR(200) NOT NULL,
+  body             TEXT NOT NULL,
+  video_link_id    BIGINT UNSIGNED NULL,
+  created_at       DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  KEY idx_demo_msg_request (demo_request_id, created_at),
+  CONSTRAINT fk_demo_msg_request FOREIGN KEY (demo_request_id) REFERENCES demo_requests(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- A private link to the demo video, one per email: expires, and records when it was watched
+CREATE TABLE IF NOT EXISTS demo_video_links (
+  id               BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  demo_request_id  BIGINT UNSIGNED NOT NULL,
+  token_hash       CHAR(64) NOT NULL,             -- sha256 of the token in the link (the token itself isn't stored)
+  video_url        VARCHAR(500) NOT NULL,         -- the video at the time it was sent
+  video_title      VARCHAR(160) NULL,
+  expires_at       DATETIME NOT NULL,
+  views            INT UNSIGNED NOT NULL DEFAULT 0,
+  first_viewed_at  DATETIME NULL,
+  last_viewed_at   DATETIME NULL,
+  created_at       DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE KEY uq_demo_video_token (token_hash),
+  KEY idx_demo_video_request (demo_request_id),
+  CONSTRAINT fk_demo_video_request FOREIGN KEY (demo_request_id) REFERENCES demo_requests(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

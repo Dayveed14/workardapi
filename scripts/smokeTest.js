@@ -2544,6 +2544,32 @@ try {
   check('demo requests inbox', demo?.status === 'new' && !r.data.some((d) => d.email === `bot${stamp}@test.ng`), r.data.map((d) => d.email));
   r = await admin('PATCH', `/admin/demos/${demo.id}`, { status: 'contacted', note: 'Called — demo Tuesday' });
   check('mark a request contacted, with a note', r.data.status === 'contacted' && r.data.note === 'Called — demo Tuesday');
+  const demoAsker = `kemi${stamp}@test.ng`;
+  check('…and the person who asked gets a confirmation email', /got your Workard demo request/.test(lastEmail(demoAsker)?.subject || ''), lastEmail(demoAsker));
+  r = await admin('POST', `/admin/demos/${demo.id}/email`, { subject: 'Your Workard demo', body: 'Hi {name}, here it is.', includeVideo: true });
+  check('a video can’t be sent before it’s set', r.status === 422, r.data);
+  r = await admin('PUT', '/admin/demo-video', { url: 'http://example.com/demo.mp4' });
+  check('the demo video must be an https address', r.status === 422, r.data);
+  r = await admin('PUT', '/admin/demo-video', { url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ', title: 'the 5-minute Workard tour' });
+  check('a super admin sets the demo video (unlisted YouTube)', r.status === 200 && r.data.url.includes('youtube'), r.data);
+  r = await admin('POST', `/admin/demos/${demo.id}/email`, { subject: 'Your Workard demo, {name}', body: 'Hi {name},\n\nThanks for your interest. Here is a short tour of Workard.\n\nShall we book a call this week?', includeVideo: true });
+  const reply = lastEmail(demoAsker);
+  const watchToken = /\/demo\/watch\/([a-f0-9]{48})/.exec(reply?.text || '')?.[1];
+  check('reply from the admin area: “Hi Kemi”, with a private video link', r.status === 200 && reply.subject === 'Your Workard demo, Kemi' && reply.text.startsWith('Hi Kemi,') && watchToken, reply);
+  check('…her reply goes to the super admin’s own inbox', reply.replyTo === adminEmail, reply.replyTo);
+  check('…and the email is kept on the request', r.data.messages.length === 1 && r.data.messages[0].views === 0 && r.data.messages[0].sent_by_name === 'Tobi Admin', r.data.messages);
+  r = await anon('GET', `/public/demo-video/${watchToken}`);
+  check('she opens the link (no login): the video, and her name', r.status === 200 && r.data.url.includes('youtube') && r.data.name === 'Kemi' && r.data.title === 'the 5-minute Workard tour', r.data);
+  r = await admin('GET', '/admin/demos');
+  const watched = r.data.find((d) => d.id === demo.id);
+  check('…the admin list shows it was watched, and one email sent', watched.lastWatchedAt && watched.emails === 1, watched);
+  r = await anon('GET', `/public/demo-video/${'0'.repeat(48)}`);
+  check('a made-up link shows nothing', r.status === 404, r.status);
+  await pool.query('UPDATE demo_video_links SET expires_at = NOW() - INTERVAL 1 DAY WHERE demo_request_id = ?', [demo.id]);
+  r = await anon('GET', `/public/demo-video/${watchToken}`);
+  check('after 14 days the link stops working (and says how to get a new one)', r.status === 410 && /expired/.test(r.data.message), r.data);
+  r = await owner('POST', `/admin/demos/${demo.id}/email`, { subject: 'x', body: 'hello there' });
+  check('a company owner can’t send from the admin area', [401, 403].includes(r.status), r.status);
 
   // More super admins — all the same rights
   r = await admin('POST', '/admin/admins', { fullName: 'Chidi Eze', email: staffEmail });

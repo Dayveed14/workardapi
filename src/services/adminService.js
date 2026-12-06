@@ -13,6 +13,7 @@ import {
   companyRestoredEmail,
   platformAnnouncementEmail,
   demoRequestEmail,
+  demoReceivedEmail,
   passwordResetNudgeEmail,
 } from './emailService.js';
 import { describeSubscription } from '../utils/subscription.js';
@@ -279,10 +280,17 @@ export async function createDemoRequest(data) {
       ...demoRequestEmail({ name: data.fullName, email: data.email, phone: data.phone, company: data.company, size: data.companySize, message: data.message, link }),
     }).catch(() => {});
   }
+  // …and the person who asked, so they know it arrived
+  await sendEmail({ to: data.email, ...demoReceivedEmail({ name: data.fullName.split(/\s+/)[0] }) }).catch((err) => console.error('Demo confirmation email:', err.message));
   return { message: 'Thanks! We’ll be in touch within one working day to set up your demo.' };
 }
 
-export const listDemoRequests = ({ status }) => demoRequestModel.list({ status });
+// The list, with how many emails each got and when a video was last watched
+export async function listDemoRequests({ status }) {
+  const rows = await demoRequestModel.list({ status });
+  const activity = await demoRequestModel.activity(rows.map((r) => r.id));
+  return rows.map((r) => ({ ...r, ...(activity[r.id] || {}) }));
+}
 
 export async function updateDemoRequest(admin, id, data) {
   const row = await demoRequestModel.findById(id);

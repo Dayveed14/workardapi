@@ -45,6 +45,15 @@ export const platformAnnouncementSchema = z.object({
   sendEmail: z.boolean().default(false),
 });
 export const demoUpdateSchema = z.object({ status: z.enum(['new', 'contacted', 'closed']).optional(), note: optionalText(500) });
+export const demoReplySchema = z.object({
+  subject: z.string({ required_error: 'Write a subject' }).trim().min(2, 'Write a subject').max(200),
+  body: z.string({ required_error: 'Write the message' }).trim().min(5, 'Write the message').max(5000),
+  includeVideo: z.boolean().default(false),
+});
+export const demoVideoSchema = z.object({
+  url: z.string().trim().url('Paste the full video address (https://…)').max(500).refine((u) => u.startsWith('https://'), 'Use an https:// address'),
+  title: z.string().trim().max(160).default('the Workard demo'),
+});
 
 // From the website (no login)
 export const demoRequestSchema = z.object({

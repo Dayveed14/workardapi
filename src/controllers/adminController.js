@@ -1,4 +1,5 @@
 import asyncHandler from '../utils/asyncHandler.js';
+import * as demoService from '../services/demoService.js';
 import * as adminAuthService from '../services/adminAuthService.js';
 import * as adminService from '../services/adminService.js';
 import * as platformSettingsService from '../services/platformSettingsService.js';
@@ -51,6 +52,10 @@ export const announcements = asyncHandler(async (req, res) => res.json(await adm
 export const sendAnnouncement = asyncHandler(async (req, res) => res.status(201).json(await adminService.sendAnnouncement(req.admin, req.body)));
 export const demos = asyncHandler(async (req, res) => res.json(await adminService.listDemoRequests(req.validatedQuery)));
 export const updateDemo = asyncHandler(async (req, res) => res.json(await adminService.updateDemoRequest(req.admin, req.params.id, req.body)));
+export const demo = asyncHandler(async (req, res) => res.json(await demoService.getRequest(req.params.id)));
+export const replyDemo = asyncHandler(async (req, res) => res.json(await demoService.reply(req.admin, req.params.id, req.body)));
+export const demoVideo = asyncHandler(async (req, res) => res.json(await demoService.getVideo()));
+export const saveDemoVideo = asyncHandler(async (req, res) => res.json(await demoService.saveVideo(req.admin, req.body)));
 export const admins = asyncHandler(async (req, res) => res.json(await adminService.listAdmins()));
 export const addAdmin = asyncHandler(async (req, res) => res.status(201).json(await adminAuthService.addAdmin(req.admin, req.body)));
 export const removeAdmin = asyncHandler(async (req, res) => {

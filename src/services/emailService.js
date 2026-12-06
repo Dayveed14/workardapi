@@ -10,15 +10,16 @@ export const devOutbox = [];
 // Sends an email through Resend.
 // In development without RESEND_API_KEY, the email is printed to the console instead
 // so you can still copy the code and test.
-export async function sendEmail({ to, subject, html, text }) {
+// replyTo (optional): where the recipient's reply goes, e.g. a super admin's own inbox
+export async function sendEmail({ to, subject, html, text, replyTo }) {
   if (!resend) {
     if (env.isProd) throw new AppError(500, 'Email is not configured');
-    console.log(`\n📧 [DEV EMAIL] To: ${to}\n   Subject: ${subject}\n   ${text}\n`);
-    devOutbox.push({ to, subject, text });
+    console.log(`\n📧 [DEV EMAIL] To: ${to}${replyTo ? ` (replies to ${replyTo})` : ''}\n   Subject: ${subject}\n   ${text}\n`);
+    devOutbox.push({ to, subject, text, replyTo });
     return;
   }
 
-  const { error } = await resend.emails.send({ from: env.resend.from, to, subject, html, text });
+  const { error } = await resend.emails.send({ from: env.resend.from, to, subject, html, text, ...(replyTo ? { replyTo } : {}) });
   if (error) {
     console.error('Resend error:', error);
     throw new AppError(502, 'We could not send the email. Please try again.');
@@ -339,6 +340,36 @@ export function demoRequestEmail({ name, email, phone, company, size, message, l
       <p>${esc(email)}${phone ? ` · ${esc(phone)}` : ''}<br/>${esc(company || '-')} · ${esc(size || '-')} staff</p>
       ${message ? `<p style="background:#f8fafc;border-radius:8px;padding:12px 16px;white-space:pre-line">${esc(message)}</p>` : ''}
       <p><a href="${esc(link)}">Open demo requests</a></p>`),
+  };
+}
+
+// To the person who booked a demo, straight away
+export function demoReceivedEmail({ name }) {
+  return {
+    subject: 'We’ve got your Workard demo request',
+    text: `Hi ${name}, thanks for your interest in Workard. We’ll be in touch within one working day to arrange your demo. Just reply to this email if you have any questions in the meantime.`,
+    html: layout(`
+      <p>Hi ${esc(name)},</p>
+      <p>Thanks for your interest in Workard. We’ve got your request and we’ll be in touch within <strong>one working day</strong> to arrange your demo.</p>
+      <p>Have a question in the meantime? Just reply to this email.</p>
+      <p style="color:#64748b">The Workard team</p>`),
+  };
+}
+
+// A super admin's reply to a demo request (their own words), with an optional video button
+export function demoReplyEmail({ subject, body, videoLink, videoTitle, adminName }) {
+  const paragraphs = String(body)
+    .split(/\n{2,}/)
+    .map((p) => `<p style="white-space:pre-line">${esc(p.trim())}</p>`)
+    .join('');
+  const button = videoLink
+    ? `<p style="margin:24px 0"><a href="${esc(videoLink)}" style="display:inline-block;background:#2563eb;color:#fff;padding:12px 20px;border-radius:8px;text-decoration:none;font-weight:bold">▶ Watch ${esc(videoTitle || 'the Workard demo')}</a></p>
+       <p style="color:#64748b;font-size:13px">This private link is just for you and works for 14 days.</p>`
+    : '';
+  return {
+    subject,
+    text: `${body}${videoLink ? `\n\nWatch ${videoTitle || 'the Workard demo'}: ${videoLink} (works for 14 days)` : ''}\n\n${adminName}, Workard`,
+    html: layout(`${paragraphs}${button}<p>${esc(adminName)}<br/><span style="color:#64748b">Workard</span></p>`),
   };
 }
 

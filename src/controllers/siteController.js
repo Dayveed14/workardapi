@@ -1,4 +1,5 @@
 import asyncHandler from '../utils/asyncHandler.js';
+import * as demoService from '../services/demoService.js';
 import * as platformSettingsService from '../services/platformSettingsService.js';
 import * as adminService from '../services/adminService.js';
 import * as blogService from '../services/blogService.js';
@@ -43,3 +44,6 @@ export const supportRevoke = asyncHandler(async (req, res) => {
   ownerOnly(req.auth);
   res.json(await supportService.revoke(req.auth));
 });
+
+// GET /api/public/demo-video/:token   the demo video someone was emailed
+export const watchDemo = asyncHandler(async (req, res) => res.json(await demoService.watch(req.params.token)));

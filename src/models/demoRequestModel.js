@@ -51,3 +51,58 @@ export async function listAnnouncements(db = pool) {
   );
   return rows;
 }
+
+// ---------- Replies & video links (a request's history) ----------
+export async function addMessage(m, db = pool) {
+  const [r] = await db.query(
+    'INSERT INTO demo_messages (demo_request_id, sent_by, subject, body, video_link_id) VALUES (?, ?, ?, ?, ?)',
+    [m.requestId, m.sentBy, m.subject, m.body, m.videoLinkId || null]
+  );
+  return r.insertId;
+}
+
+export async function listMessages(requestId, db = pool) {
+  const [rows] = await db.query(
+    `SELECT m.*, u.full_name AS sent_by_name, l.views, l.first_viewed_at, l.last_viewed_at, l.expires_at
+       FROM demo_messages m
+       LEFT JOIN users u ON u.id = m.sent_by
+       LEFT JOIN demo_video_links l ON l.id = m.video_link_id
+      WHERE m.demo_request_id = ? ORDER BY m.created_at DESC, m.id DESC`,
+    [requestId]
+  );
+  return rows;
+}
+
+export async function createVideoLink(l, db = pool) {
+  const [r] = await db.query(
+    'INSERT INTO demo_video_links (demo_request_id, token_hash, video_url, video_title, expires_at) VALUES (?, ?, ?, ?, ?)',
+    [l.requestId, l.tokenHash, l.videoUrl, l.videoTitle || null, l.expiresAt]
+  );
+  return r.insertId;
+}
+
+export async function findVideoLink(tokenHash, db = pool) {
+  const [rows] = await db.query(
+    `SELECT l.*, d.full_name FROM demo_video_links l JOIN demo_requests d ON d.id = l.demo_request_id WHERE l.token_hash = ?`,
+    [tokenHash]
+  );
+  return rows[0] || null;
+}
+
+export async function recordView(id, db = pool) {
+  await db.query('UPDATE demo_video_links SET views = views + 1, first_viewed_at = COALESCE(first_viewed_at, NOW()), last_viewed_at = NOW() WHERE id = ?', [id]);
+}
+
+// For the list: how many emails were sent, and whether a video was watched
+export async function activity(ids, db = pool) {
+  if (!ids.length) return {};
+  const [rows] = await db.query(
+    `SELECT d.id,
+            (SELECT COUNT(*) FROM demo_messages m WHERE m.demo_request_id = d.id) AS emails,
+            (SELECT MAX(m.created_at) FROM demo_messages m WHERE m.demo_request_id = d.id) AS last_emailed_at,
+            (SELECT MAX(l.last_viewed_at) FROM demo_video_links l WHERE l.demo_request_id = d.id) AS last_watched_at
+       FROM demo_requests d WHERE d.id IN (?)`,
+    [ids]
+  );
+  return Object.fromEntries(rows.map((r) => [r.id, { emails: Number(r.emails), lastEmailedAt: r.last_emailed_at, lastWatchedAt: r.last_watched_at }]));
+}

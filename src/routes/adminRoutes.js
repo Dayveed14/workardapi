@@ -54,6 +54,10 @@ router.post('/announcements', validate(s.platformAnnouncementSchema), c.sendAnno
 
 router.get('/demos', validate(s.pageSchema, 'query'), c.demos);
 router.patch('/demos/:id', validate(s.demoUpdateSchema), c.updateDemo);
+router.get('/demo-video', c.demoVideo);
+router.put('/demo-video', validate(s.demoVideoSchema), c.saveDemoVideo);
+router.get('/demos/:id', c.demo);
+router.post('/demos/:id/email', validate(s.demoReplySchema), c.replyDemo);
 
 router.get('/admins', c.admins);
 router.post('/admins', validate(s.addAdminSchema), c.addAdmin);
