@@ -212,11 +212,11 @@ try {
   const staffId = r.data.employee.id;
   check('create team member + invite', r.status === 201, r.data);
 
-  r = await owner('POST', '/employees', { firstName: 'Dayo', lastName: 'Out', email: `other${stamp}@test.ng`, branchId });
+  r = await owner('POST', '/employees', { firstName: 'Dayo', lastName: 'Out', email: `other${stamp}@test.ng`, branchId, departmentId: deptId });
   const otherId = r.data.employee.id;
   check('create employee outside the team (no login)', r.status === 201, r.data);
 
-  r = await owner('POST', '/employees', { firstName: 'X', lastName: 'Y', email: staffEmail });
+  r = await owner('POST', '/employees', { firstName: 'X', lastName: 'Y', email: staffEmail, departmentId: deptId });
   check('duplicate employee email blocked', r.status === 409, r.data);
 
   const sup = client();
@@ -276,7 +276,7 @@ try {
   r = await staff('POST', `/me/attendance/${flaggedRecord.id}/explanation`, { response: 'accept', reason: 'Changed my mind' });
   check('only one explanation per clock-in', r.status === 409, r.data);
   check('supervisor is emailed the explanation', /Flagged clock-in to review: Chidi Eze/.test(lastEmail(supEmail)?.subject) && /Wuse/.test(lastEmail(supEmail)?.text), lastEmail(supEmail));
-  check('owner is emailed too (scope covers everyone)', /Flagged clock-in to review/.test(lastEmail(ownerEmail)?.subject), lastEmail(ownerEmail));
+  check('only the line manager decides it: the owner isn’t emailed', !/Flagged clock-in to review/.test(lastEmail(ownerEmail)?.subject || ''), lastEmail(ownerEmail));
   r = await staff('GET', '/me/attendance/today');
   check('employee sees their explanation on today’s card', r.data.record?.explanation_response === 'dispute' && r.data.toExplain.length === 0, r.data);
 
@@ -289,7 +289,7 @@ try {
   r = await staff('GET', '/notifications');
   check('…and gets bell notifications for the flag and the decision', r.data.items.some((n) => n.type === 'attendance.flagged') && r.data.items.some((n) => n.type === 'attendance.approved'), r.data.items.map((n) => n.type));
   r = await sup('GET', '/notifications');
-  check('the supervisor’s bell shows the explanation to review', r.data.items.some((n) => n.type === 'attendance.to_review' && /Wuse/.test(n.body)), r.data.items.map((n) => n.type));
+  check('the supervisor’s bell shows it waiting for their approval', r.data.items.some((n) => n.type === 'approval.waiting' && /Flagged clock-in: Chidi Eze/.test(n.title)), r.data.items.map((n) => n.type));
 
   // A supervisor's own flag is never in their review list
   r = await sup('POST', '/me/attendance/clock-in', { latitude: 9.2, longitude: 7.6, accuracy: 20 });
@@ -337,14 +337,14 @@ try {
   r = await staff('GET', '/me/attendance/today');
   check('…until approved, the company schedule still applies', r.data.schedule?.days?.length === 7 && r.data.scheduleSource === 'organization', r.data.schedule);
   r = await sup('GET', '/notifications');
-  check('their supervisor is notified', r.data.items?.some((n) => /work schedule/.test(n.title) && /Tue, Thu, Sat/.test(n.body || '')), r.data.items?.slice(0, 2));
+  check('their supervisor (line manager) is notified', r.data.items?.some((n) => n.type === 'approval.waiting' && /work schedule/.test(n.title) && /Tue, Thu, Sat/.test(n.title)), r.data.items?.slice(0, 2));
   r = await staff('PUT', '/me/attendance/schedule', { ...remote, days: [1, 2, 3, 4, 5, 6] });
   r = await sup('GET', '/attendance/schedule-requests');
   const mine = r.data.filter((x) => x.employee_id === staffId);
   check('supervisor sees one request (a new one replaces the old), with current vs asked-for', mine.length === 1 && mine[0].requested.days.join() === '1,2,3,4,5,6' && mine[0].current.days.length === 7 && mine[0].note === remote.note, mine);
   const schedReq1 = mine[0]?.id;
   r = await staff('GET', '/attendance/schedule-requests');
-  check('staff cannot see or approve requests', r.status === 403);
+  check('staff see none to approve (nobody reports to them)', r.status === 200 && r.data.length === 0, r.data);
   r = await staff('PATCH', `/attendance/schedule-requests/${schedReq1}/review`, { decision: 'approved' });
   check('…not even their own', r.status === 403);
   r = await sup('PATCH', `/attendance/schedule-requests/${schedReq1}/review`, { decision: 'rejected', note: 'We need you in on Mondays' });
@@ -689,8 +689,8 @@ try {
   // An HR manager (prepares payroll) and a finance officer (approves & pays) — maker–checker
   const hrEmail = `hr${stamp}@test.ng`;
   const finEmail = `fin${stamp}@test.ng`;
-  await owner('POST', '/employees', { firstName: 'Hauwa', lastName: 'HR', email: hrEmail, branchId, sendInvite: true, roleId: roles['HR Manager'] });
-  await owner('POST', '/employees', { firstName: 'Femi', lastName: 'Finance', email: finEmail, branchId, sendInvite: true, roleId: roles['Finance Officer'] });
+  await owner('POST', '/employees', { firstName: 'Hauwa', lastName: 'HR', email: hrEmail, branchId, departmentId: deptId, sendInvite: true, roleId: roles['HR Manager'] });
+  await owner('POST', '/employees', { firstName: 'Femi', lastName: 'Finance', email: finEmail, branchId, departmentId: deptId, sendInvite: true, roleId: roles['Finance Officer'] });
   const hr = client();
   const fin = client();
   await hr('POST', `/invites/${linkFor(hrEmail)}/accept`, { password: 'hrpass123' });
@@ -882,15 +882,25 @@ try {
   check('loan of ₦1.2m: 5% flat → repay ₦1,260,000 at ₦105,000 a month for 12 months', r.status === 201 && r.data.total_repayable_kobo === 126_000_000 && r.data.monthly_deduction_kobo === 10_500_000 && r.data.months === 12, r.data);
   const loanId = r.data.id;
   r = await sup('GET', '/notifications');
-  check('the line manager is told', r.data.items.some((n) => n.type === 'request.new' && /staff loan of ₦1,200,000/.test(n.title)), r.data.items.map((n) => n.title));
+  check('the line manager is asked to endorse it', r.data.items.some((n) => n.type === 'approval.waiting' && /staff loan of ₦1,200,000/.test(n.title)), r.data.items.map((n) => n.title));
   r = await sup('GET', '/requests?view=approvals');
-  check('…and sees it to approve', r.data.some((x) => x.id === loanId && x.canDecide), r.data);
+  check('…and sees it to endorse', r.data.some((x) => x.id === loanId && x.canDecide && x.stage === 'endorse'), r.data);
   r = await hr('PATCH', `/requests/${loanId}/decision`, { decision: 'approved' });
-  check('with a line manager set, HR can’t approve it instead', r.status === 403, r.data);
+  check('HR can’t decide it', r.status === 403, r.data);
+  r = await fin('PATCH', `/requests/${loanId}/decision`, { decision: 'approved' });
+  check('Finance can’t approve it before the line manager endorses it', r.status === 403, r.data);
   r = await staff('PATCH', `/requests/${loanId}/decision`, { decision: 'approved' });
   check('nobody approves their own request', r.status === 403);
-  r = await sup('PATCH', `/requests/${loanId}/decision`, { decision: 'approved', note: 'Approved — good luck with the move' });
-  check('line manager approves', r.status === 200 && r.data.status === 'approved', r.data);
+  r = await sup('PATCH', `/requests/${loanId}/decision`, { decision: 'approved', note: 'Endorsed — he’s moving house' });
+  check('line manager endorses: still pending, now with Finance', r.status === 200 && r.data.status === 'pending' && r.data.stage === 'approve' && r.data.endorsed_by_name && r.data.waitingFor === 'Finance', r.data);
+  r = await staff('GET', '/notifications');
+  check('employee is told it was endorsed and is with Finance', r.data.items.some((n) => n.type === 'request.endorsed' && /Finance/.test(n.body)), r.data.items.map((n) => n.type));
+  r = await sup('PATCH', `/requests/${loanId}/decision`, { decision: 'approved' });
+  check('the line manager can’t also approve it', r.status === 403, r.data);
+  r = await fin('GET', '/approvals');
+  check('it’s in Finance’s Approvals inbox', r.data.some((a) => a.kind === 'loan_approve' && a.entityId === loanId && a.canAct), r.data);
+  r = await fin('PATCH', `/requests/${loanId}/decision`, { decision: 'approved', note: 'Approved — good luck with the move' });
+  check('Finance approves', r.status === 200 && r.data.status === 'approved', r.data);
   r = await staff('GET', '/notifications');
   check('employee is told it was approved', r.data.items.some((n) => n.type === 'request.approved'), r.data.items.map((n) => n.type));
   r = await hr('GET', '/notifications');
@@ -913,6 +923,7 @@ try {
   r = await staff('POST', '/requests', { type: 'advance', amount: 50_000, reason: 'Another one please' });
   check('only one salary advance open at a time', r.status === 409, r.data);
   await sup('PATCH', `/requests/${advanceId}/decision`, { decision: 'approved' });
+  await fin('PATCH', `/requests/${advanceId}/decision`, { decision: 'approved' });
   await hr('POST', `/requests/${advanceId}/paid-out`);
 
   r = await hr('POST', '/payroll', { period: '2026-02' });
@@ -1142,9 +1153,24 @@ try {
   r = await staff('GET', '/reviews?view=mine');
   check('review lists never include written drafts', r.data.length === 1 && !('manager_summary' in r.data[0]), r.data);
   r = await sup('PUT', `/reviews/${reviewId}/manager`, { scores: managerScores, summary: 'Solid', goals: 'Open 3 new stores', submit: true });
-  // (4×30 + 3×30 + 5×20 + 4×20) ÷ 100 = 3.9
-  check('manager submits: weighted score 3.90', r.data.status === 'acknowledgement' && Number(r.data.overall_score) === 3.9, r.data.overall_score);
+  // (4×30 + 3×30 + 5×20 + 4×20) ÷ 100 = 3.9 (no KPIs set yet → behaviours only)
+  check('manager submits: weighted score 3.90, goes to HR to sign off', r.data.status === 'hr_signoff' && Number(r.data.overall_score) === 3.9 && r.data.kpi_score === null, [r.data.status, r.data.overall_score]);
   check('facts (attendance, leave & tasks) are frozen on the review', typeof r.data.facts?.workingDays === 'number' && r.data.facts.tasks && 'absentDays' in r.data.facts, r.data.facts);
+  r = await staff('GET', `/reviews/${reviewId}`);
+  check('the employee can’t see the ratings until HR signs off', r.data.overall_score === null && r.data.scores[0].manager_rating === null && r.data.waitingFor === 'HR', [r.data.overall_score, r.data.waitingFor]);
+  r = await sup('POST', `/reviews/${reviewId}/signoff`, { decision: 'approved' });
+  check('the line manager can’t sign off their own rating', r.status === 403, r.data);
+  r = await hr('POST', `/reviews/${reviewId}/signoff`, { decision: 'rejected' });
+  check('sending it back needs a note', r.status === 422, r.data);
+  r = await hr('POST', `/reviews/${reviewId}/signoff`, { decision: 'rejected', note: 'Add a comment on targets please' });
+  check('HR sends it back to the line manager', r.data.status === 'manager_review', r.data.status);
+  r = await sup('GET', `/reviews/${reviewId}`);
+  check('…who sees HR’s note and can change it', r.data.canManagerReview && r.data.signoff_note === 'Add a comment on targets please', [r.data.canManagerReview, r.data.signoff_note]);
+  r = await sup('PUT', `/reviews/${reviewId}/manager`, { scores: managerScores, summary: 'Solid. Missed 2 sales targets in week 3.', goals: 'Open 3 new stores', submit: true });
+  r = await hr('GET', '/approvals');
+  check('it’s in HR’s Approvals inbox to sign off', r.data.some((a) => a.kind === 'review_signoff' && a.entityId === reviewId && a.canAct), r.data.map((a) => a.kind));
+  r = await hr('POST', `/reviews/${reviewId}/signoff`, { decision: 'approved', note: 'Fair' });
+  check('HR signs it off → the employee reads it', r.data.status === 'acknowledgement' && r.data.signed_off_by, r.data.status);
   check('employee is emailed that the review is ready', /review is ready/.test(lastEmail(staffEmail)?.subject));
   r = await staff('POST', `/reviews/${reviewId}/acknowledge`, { comment: 'Agreed. Will improve on targets.' });
   check('employee confirms → completed', r.data.status === 'completed' && r.data.employee_comment.startsWith('Agreed'), r.data.status);
@@ -1161,6 +1187,89 @@ try {
   check('a cancelled review frees the month for a new one', r.data.created === 1, r.data);
   r = await hr('GET', `/reviews?period=${thisMonth}&status=completed`);
   check('HR sees completed reviews across the company', r.data.some((x) => x.id === reviewId), r.data.length);
+
+  console.log('\nGoals & KPIs (results 70%, behaviours 30%)');
+  {
+    const Y = Number(today.slice(0, 4));
+    r = await hr('GET', `/goals/kpis?year=${Y}`);
+    const salesDept = r.data.departments?.find((x) => x.id === deptId);
+    check('HR sees each department with suggested KPIs (Sales → Revenue closed)', salesDept?.suggestions.some((k) => k.name === 'Revenue closed' && k.unit === '₦'), salesDept);
+    r = await staff('POST', '/goals/kpis', { year: Y, departmentId: deptId, name: 'Sneaky', yearlyTarget: 1, weight: 10 });
+    check('only HR sets KPIs', r.status === 403);
+    r = await hr('POST', '/goals/kpis', { year: Y, departmentId: deptId, name: 'Revenue closed', unit: '₦', direction: 'up', kind: 'total', yearlyTarget: 12_000_000, weight: 60 });
+    check('HR adds a Sales KPI: ₦12m revenue for the year', r.status === 201 && Number(r.data.yearly_target) === 12_000_000, r.data);
+    const revenueKpi = r.data.id;
+    r = await hr('POST', '/goals/kpis', { year: Y, departmentId: deptId, name: 'Complaints', unit: 'complaints', direction: 'down', kind: 'rate', yearlyTarget: 2, weight: 20 });
+    const complaintsKpi = r.data.id;
+    r = await hr('POST', '/goals/kpis', { year: Y, name: 'Attendance', unit: '%', direction: 'up', kind: 'rate', yearlyTarget: 95, weight: 20 });
+    check('…and a company-wide KPI', r.status === 201 && r.data.department_id === null, r.data);
+    r = await hr('GET', `/goals/kpis?year=${Y}`);
+    check('Sales weights add up to 100 (with the company-wide one)', r.data.departments.find((x) => x.id === deptId)?.weightTotal === 100, r.data.departments.find((x) => x.id === deptId));
+
+    r = await staff('GET', `/goals/mine?year=${Y}`);
+    const rev = r.data.kpis?.find((k) => k.id === revenueKpi);
+    check('my goals: Sales + company-wide KPIs', r.data.kpis?.length === 3, r.data.kpis?.map((k) => k.name));
+    check('₦12m a year → ₦1m a month', rev?.periods.length === 12 && rev.periods.every((p) => p.target === 1_000_000) && rev.yourTarget === 12_000_000, rev?.periods);
+    check('a rate KPI is the same every month (95%)', r.data.kpis.find((k) => k.name === 'Attendance')?.periods.every((p) => p.target === 95));
+
+    // A new joiner gets a share
+    r = await owner('POST', '/employees', { firstName: 'Nkem', lastName: 'New', email: `nkem${stamp}@test.ng`, departmentId: deptId, startDate: `${Y}-07-01` });
+    const nkemId = r.data.employee.id;
+    r = await owner('POST', '/employees', { firstName: 'Ola', lastName: 'Mid', email: `ola${stamp}@test.ng`, departmentId: deptId, startDate: `${Y}-07-16` });
+    const olaId = r.data.employee.id;
+    r = await hr('GET', `/goals/team?year=${Y}`);
+    const nkemRev = r.data.people?.find((x) => x.id === nkemId)?.kpis.find((k) => k.id === revenueKpi);
+    const olaJuly = r.data.people?.find((x) => x.id === olaId)?.kpis.find((k) => k.id === revenueKpi)?.periods[0];
+    check('joined 1 July → targets from July only: ₦6m for the year', nkemRev?.periods.length === 6 && nkemRev.yourTarget === 6_000_000 && nkemRev.proRata, nkemRev);
+    check('joined mid-July → a share of July’s target', olaJuly?.period === `${Y}-07` && olaJuly.partial && olaJuly.target > 0 && olaJuly.target < 1_000_000, olaJuly);
+
+    // The line manager gives Chidi his own target; HR approves
+    r = await fin('PUT', '/goals/targets', { employeeId: staffId, kpiId: revenueKpi, yearlyTarget: 18_000_000 });
+    check('only their line manager (or HR) sets their target', r.status === 403, r.data);
+    r = await sup('PUT', '/goals/targets', { employeeId: staffId, kpiId: revenueKpi, yearlyTarget: 18_000_000, note: 'He has the biggest territory' });
+    check('the line manager proposes ₦18m for Chidi: waiting for HR', r.status === 200 && r.data.kpis.find((k) => k.id === revenueKpi)?.pending?.target === 18_000_000, r.data);
+    r = await staff('GET', `/goals/mine?year=${Y}`);
+    check('…until then the department’s target applies', r.data.kpis.find((k) => k.id === revenueKpi)?.yearlyTarget === 12_000_000);
+    r = await sup('GET', '/approvals');
+    check('the line manager can’t approve their own proposal', !r.data.some((a) => a.kind === 'target' && a.canAct));
+    r = await hr('GET', '/approvals');
+    const targetApproval = r.data.find((a) => a.kind === 'target' && a.canAct);
+    check('it’s in HR’s inbox', targetApproval && /18,000,000/.test(targetApproval.title), r.data);
+    r = await hr('POST', `/approvals/${targetApproval.id}/decide`, { decision: 'approved' });
+    check('HR approves it', r.status === 200 && r.data.status === 'approved', r.data);
+    r = await staff('GET', `/goals/mine?year=${Y}`);
+    const myRev = r.data.kpis.find((k) => k.id === revenueKpi);
+    check('Chidi’s target is now ₦18m (₦1.5m a month)', myRev.ownTarget && myRev.yearlyTarget === 18_000_000 && myRev.periods[0].target === 1_500_000 && !myRev.pending, myRev);
+
+    // A review rates results against the month's targets
+    const P = thisMonth === `${Y}-01` ? `${Y}-02` : `${Y}-01`;
+    r = await sup('POST', '/reviews/start', { period: P, employeeIds: [staffId] });
+    const kpiReviewId = r.data.ids?.[0];
+    r = await staff('GET', `/reviews/${kpiReviewId}`);
+    check('the review carries the month’s targets', r.data.kpis?.length === 3 && r.data.kpis.find((k) => k.kpi_id === revenueKpi)?.target === 1_500_000 && r.data.kpi_weight === 70, r.data.kpis);
+    const kpiRows = r.data.kpis;
+    const actuals = { [revenueKpi]: 1_800_000, [complaintsKpi]: 4 };
+    const filled = kpiRows.map((k) => ({ id: k.id, actual: actuals[k.kpi_id] ?? 95 }));
+    const behaviourIds = r.data.scores.map((x) => x.id);
+    r = await staff('PUT', `/reviews/${kpiReviewId}/self`, { scores: behaviourIds.map((id) => ({ id, rating: 4 })), kpis: filled.slice(0, 1), submit: true });
+    check('self-assessment needs every result filled in', r.status === 422 && r.data.errors?.kpis, r.data);
+    r = await staff('PUT', `/reviews/${kpiReviewId}/self`, { scores: behaviourIds.map((id) => ({ id, rating: 4 })), kpis: filled, submit: true });
+    check('employee hands in results and behaviours', r.data.status === 'manager_review', r.data.status);
+    r = await sup('GET', `/reviews/${kpiReviewId}`);
+    check('the line manager sees what they said they achieved', r.data.kpis.find((k) => k.kpi_id === revenueKpi)?.self_actual === 1_800_000 && r.data.canManagerReview);
+    r = await sup('PUT', `/reviews/${kpiReviewId}/manager`, { scores: behaviourIds.map((id) => ({ id, rating: 4 })), kpis: filled, summary: 'Beat revenue, complaints too high', submit: true });
+    // Revenue 1.8m / 1.5m = 120% → 5 · complaints 4 vs 2 (lower is better) = 50% → 2 · attendance 95/95 = 100% → 4
+    // Results (5×60 + 2×20 + 4×20) ÷ 100 = 4.20 · behaviours 4.00 · overall 4.2×70% + 4×30% = 4.14
+    const byKpi = Object.fromEntries(r.data.kpis.map((k) => [k.kpi_id, k]));
+    check('120% of revenue → 5', byKpi[revenueKpi]?.achievement === 120 && byKpi[revenueKpi].score === 5, byKpi[revenueKpi]);
+    check('complaints twice the limit (lower is better) → 50% → 2', byKpi[complaintsKpi]?.achievement === 50 && byKpi[complaintsKpi].score === 2, byKpi[complaintsKpi]);
+    check('score: results 4.20 × 70% + behaviours 4.00 × 30% = 4.14', Number(r.data.kpi_score) === 4.2 && Number(r.data.behaviour_score) === 4 && Number(r.data.overall_score) === 4.14 && r.data.status === 'hr_signoff', [r.data.kpi_score, r.data.behaviour_score, r.data.overall_score]);
+    await hr('POST', `/reviews/${kpiReviewId}/signoff`, { decision: 'approved' });
+    r = await staff('GET', `/goals/mine?year=${Y}`);
+    const done = r.data.kpis.find((k) => k.id === revenueKpi)?.periods.find((p) => p.period === P);
+    check('My goals shows the month’s result against target', done?.actual === 1_800_000 && done.achievement === 120 && done.score === 5, done);
+    await pool.query('UPDATE employees SET status = ? WHERE id IN (?, ?)', ['exited', nkemId, olaId]); // keep later headcounts as they were
+  }
 
   console.log('\nOnboarding');
   r = await hr('GET', '/onboarding/templates');
@@ -1227,8 +1336,9 @@ try {
   check('Starter: only one branch', r.status === 403 && r.data.code === 'PLAN_LIMIT', r.data);
   r = await small('POST', '/roles', { name: 'Baker', permissions: {} });
   check('Starter: no custom roles', r.status === 403 && r.data.code === 'PLAN_LIMIT', r.data);
-  for (let i = 1; i <= 9; i += 1) await small('POST', '/employees', { firstName: `Staff${i}`, lastName: 'Test', email: `s${i}.${stamp}@test.ng` });
-  r = await small('POST', '/employees', { firstName: 'Eleventh', lastName: 'Person', email: `s11.${stamp}@test.ng` });
+  const smallDept = (await small('GET', '/organization/structure')).data.departments[0].id; // Management (made at signup)
+  for (let i = 1; i <= 9; i += 1) await small('POST', '/employees', { firstName: `Staff${i}`, lastName: 'Test', email: `s${i}.${stamp}@test.ng`, departmentId: smallDept });
+  r = await small('POST', '/employees', { firstName: 'Eleventh', lastName: 'Person', email: `s11.${stamp}@test.ng`, departmentId: smallDept });
   check('Starter: up to 10 active employees', r.status === 403 && /10 active employees/.test(r.data.message), r.data);
   r = await small('GET', '/dashboard');
   check('Starter dashboard has no money/customer/task blocks', r.status === 200 && r.data.money === null && r.data.customers === null && r.data.tasks === null, r.data);
@@ -1250,7 +1360,7 @@ try {
   const newPaystackSub = fakePaystack.state.subscriptions.find((x) => x.subscription_code === smallSub.paystack_subscription_code);
   check('after the upgrade, renewals move to the Business plan from the next period', oldPaystackSub?.status === 'disabled' && newPaystackSub?.status === 'active' && fakePaystack.state.plans[newPaystackSub.plan.plan_code].amount === 3_500_000 && newPaystackSub.start_date.startsWith(addDaysIso(endBefore, 1)), { oldPaystackSub, newPaystackSub });
   check('Business: tasks now open', (await small('GET', '/tasks')).status === 200);
-  check('Business: 11th employee now allowed', (await small('POST', '/employees', { firstName: 'Eleventh', lastName: 'Person', email: `s11.${stamp}@test.ng` })).status === 201);
+  check('Business: 11th employee now allowed', (await small('POST', '/employees', { firstName: 'Eleventh', lastName: 'Person', email: `s11.${stamp}@test.ng`, departmentId: smallDept })).status === 201);
 
   // Paystack renews automatically
   const smallOrgId = r.data.organization.id;
@@ -1567,7 +1677,7 @@ try {
 
   // A second owner (Settings → Roles: anyone can be given the Owner role)
   const coOwnerEmail = `coowner${stamp}@test.ng`;
-  r = await owner('POST', '/employees', { firstName: 'Ngozi', lastName: 'Partner', email: coOwnerEmail, sendInvite: true, roleId: roles.Owner });
+  r = await owner('POST', '/employees', { firstName: 'Ngozi', lastName: 'Partner', email: coOwnerEmail, departmentId: deptId, sendInvite: true, roleId: roles.Owner });
   const coOwnerId = r.data.employee?.id;
   const coOwner = client();
   r = await coOwner('POST', `/invites/${linkFor(coOwnerEmail)}/accept`, { password: 'partner123' });
@@ -2141,6 +2251,89 @@ try {
   r = await staff('POST', '/meetings', { title: 'Every other day', audienceType: 'people', inviteeIds: [supId], date: wed, time: '08:00', repeat: 'daily', repeatEvery: 2, repeatUntil: addDaysIso(wed, 6) });
   check('every 2 days, until a date', r.data.upcoming.map((u) => u.date).join() === [wed, addDaysIso(wed, 2), addDaysIso(wed, 4), addDaysIso(wed, 6)].join(), r.data.upcoming);
 
+  console.log('\nApprovals & the reporting line');
+  {
+    const approvalService = await import('../src/services/approvalService.js');
+    const [[hrRow]] = await pool.query('SELECT id FROM employees WHERE organization_id = ? AND email = ?', [orgId, hrEmail]);
+    const [[finRow]] = await pool.query('SELECT id FROM employees WHERE organization_id = ? AND email = ?', [orgId, finEmail]);
+
+    r = await owner('POST', '/employees', { firstName: 'No', lastName: 'Dept', email: `nodept${stamp}@test.ng` });
+    check('everyone needs a department', r.status === 422 && r.data.errors?.departmentId, r.data);
+    r = await owner('PATCH', `/employees/${supId}`, { managerId: staffId });
+    check('“Reports to” can’t go round in a circle (Chidi reports to Bola)', r.status === 422 && /reports/.test(r.data.errors?.managerId || ''), r.data);
+    r = await owner('PATCH', `/employees/${supId}`, { managerId: supId });
+    check('nobody reports to themselves', r.status === 422 && r.data.errors?.managerId, r.data);
+
+    r = await staff('GET', `/employees/${staffId}`);
+    check('profile shows who they report to', r.data.reportsTo?.id === supId && r.data.reportsTo.name === 'Bola Ade', r.data.reportsTo);
+    r = await owner('GET', `/employees/${supId}`);
+    check('…and the line manager’s profile lists their direct reports', r.data.directReports?.some((x) => x.id === staffId), r.data.directReports);
+    r = await staff('GET', '/employees/chart');
+    const chidiNode = r.data.people?.find((x) => x.id === staffId);
+    const ownerNode = r.data.people?.find((x) => x.isOwner);
+    check('organogram: Chidi under Bola, the owner at the top', chidiNode?.managerId === supId && ownerNode && ownerNode.managerId === null, [chidiNode, ownerNode]);
+    check('…staff don’t get the “needs fixing” list', Array.isArray(r.data.needsFixing) && r.data.needsFixing.length === 0);
+    check('signup put the owner in a Management department', ownerNode?.department === 'Management', ownerNode);
+
+    r = await staff('GET', '/approvals/map');
+    check('“Who approves what” for Chidi: Bola, then HR / Finance', r.data.lineManager?.name === 'Bola Ade' && r.data.steps.some((x) => x.what === 'Resignation' && /HR/.test(x.who)) && r.data.steps.some((x) => /loan/i.test(x.what) && /Femi Finance/.test(x.then)), r.data);
+    r = await owner('GET', '/approvals/map');
+    check('owners report to nobody', r.data.isOwner && r.data.lineManager === null, r.data);
+
+    // Leave: the line manager decides, HR is told
+    const later = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 28, 12); // a Monday, 4 weeks on
+    r = await staff('POST', '/me/leave', { leaveTypeId: annual.leaveTypeId, startDate: fmt(later), endDate: fmt(later), reason: 'Clinic visit' });
+    const leave2 = r.data.id;
+    r = await sup('GET', '/approvals');
+    check('leave lands in the line manager’s Approvals inbox', r.data.some((a) => a.kind === 'leave' && a.entityId === leave2 && a.canAct), r.data);
+    r = await sup('GET', '/approvals/count');
+    check('…with a count for the menu badge', r.data.count >= 1, r.data);
+    r = await hr('PATCH', `/leave/${leave2}/review`, { decision: 'approved' });
+    check('HR doesn’t approve leave (it’s the line manager’s)', r.status === 403, r.data);
+    r = await staff('GET', '/approvals');
+    check('nothing in Chidi’s inbox (his own request isn’t for him)', r.data.length === 0, r.data);
+
+    // 24 hours: reminder to the approver, "please call them" to the person who asked
+    await pool.query("UPDATE approvals SET assigned_at = NOW() - INTERVAL 25 HOUR WHERE live_key = ?", [`leave:${leave2}`]);
+    let jobs = await approvalService.runReminders();
+    check('after 24 hours the approver is reminded', jobs.reminded >= 1 && /Waiting for your approval/.test(lastEmail(supEmail)?.subject || ''), lastEmail(supEmail)?.subject);
+    check('…and the person who asked is emailed to call them', /Still waiting/.test(lastEmail(staffEmail)?.subject || '') && /Bola Ade/.test(lastEmail(staffEmail)?.text || ''), lastEmail(staffEmail));
+    jobs = await approvalService.runReminders();
+    check('…only once', jobs.reminded === 0, jobs);
+
+    // 3 days: HR is told who didn't act, and it moves up (Bola has nobody above him → the owner)
+    await pool.query("UPDATE approvals SET assigned_at = NOW() - INTERVAL 73 HOUR WHERE live_key = ?", [`leave:${leave2}`]);
+    jobs = await approvalService.runReminders();
+    check('after 3 days it’s escalated', jobs.escalated >= 1, jobs);
+    check('…HR is emailed that Bola didn’t act', /Not acted on for 3 days/.test(lastEmail(hrEmail)?.subject || '') && /Bola Ade/.test(lastEmail(hrEmail)?.text || ''), lastEmail(hrEmail));
+    r = await sup('PATCH', `/leave/${leave2}/review`, { decision: 'approved' });
+    check('…and it’s moved on: Bola can no longer decide it', r.status === 403, r.data);
+    r = await owner('GET', '/approvals');
+    const moved = r.data.find((a) => a.kind === 'leave' && a.entityId === leave2);
+    check('…it’s now in the owner’s inbox (level 2)', moved?.level === 2 && moved.canAct, moved);
+    r = await owner('POST', `/approvals/${moved.id}/decide`, { decision: 'approved', note: 'Fine' });
+    check('decided straight from the Approvals inbox', r.status === 200 && r.data.status === 'approved', r.data);
+    r = await staff('GET', '/me/leave');
+    check('…the leave is approved', r.data.requests?.some((x) => x.id === leave2 && x.status === 'approved'), r.data.requests);
+    r = await hr('GET', '/notifications');
+    check('HR is told it was approved (for the records)', r.data.items.some((n) => n.type === 'leave.recorded' && /Chidi Eze/.test(n.title)), r.data.items.map((n) => n.type));
+    const [trailRows] = await pool.query('SELECT status, level FROM approvals WHERE kind = ? AND entity_id = ? ORDER BY id', ['leave', leave2]);
+    check('the trail shows it moved, then approved', trailRows.map((x) => `${x.status}${x.level}`).join() === 'moved1,approved2', trailRows);
+
+    // Who approves loans: Finance, but a Finance person's own request goes to the owner
+    const a1 = await approvalService.open(orgId, { kind: 'loan_approve', entityId: 999001, subjectEmployeeId: staffId, title: 'test', link: '/approvals' });
+    const a2 = await approvalService.open(orgId, { kind: 'loan_approve', entityId: 999002, subjectEmployeeId: finRow.id, title: 'test', link: '/approvals' });
+    const a3 = await approvalService.open(orgId, { kind: 'resignation', entityId: 999003, subjectEmployeeId: hrRow.id, title: 'test', link: '/approvals' });
+    const a4 = await approvalService.open(orgId, { kind: 'leave', entityId: 999004, subjectEmployeeId: supId, title: 'test', link: '/approvals' });
+    check('a loan goes to Finance', a1.approver_type === 'finance', a1.approver_type);
+    check('a Finance person’s own loan goes to the owner (not another Finance person)', a2.approver_type === 'owner', a2.approver_type);
+    check('the only HR person’s own resignation goes to the owner', a3.approver_type === 'owner', a3.approver_type);
+    check('no line manager above them → the owner', a4.approver_type === 'owner', a4.approver_type);
+    r = await fin('GET', '/approvals');
+    check('Finance doesn’t see their own request in their inbox', !r.data.some((a) => a.entityId === 999002) && r.data.some((a) => a.entityId === 999001));
+    await pool.query("DELETE FROM approvals WHERE organization_id = ? AND entity_id IN (999001, 999002, 999003, 999004)", [orgId]);
+  }
+
   console.log('\nDashboard & roles');
   r = await owner('GET', '/dashboard');
   check('owner dashboard counts all 6 employees', r.data.headcount === 6, r.data); // incl. HR & finance added for payroll
@@ -2174,6 +2367,8 @@ try {
   check('…only once', r.status === 409);
   r = await hr('GET', '/notifications');
   check('HR is told (bell + email)', r.data.items.some((n) => n.type === 'offboarding.resigned' && /has resigned/.test(n.title)) && /has resigned/.test(lastEmail(hrEmail)?.subject || ''), r.data.items.map((n) => n.title));
+  r = await hr('GET', '/approvals');
+  check('…it’s in HR’s Approvals inbox until they send the checklist', r.data.some((a) => a.kind === 'resignation' && a.entityId === resignId && a.canAct), r.data);
   r = await hr('GET', '/onboarding/templates?kind=offboarding');
   const resignTpl = r.data.find((t) => t.suits === 'resignation');
   const quickTpl = r.data.find((t) => t.suits === 'termination');
@@ -2182,6 +2377,7 @@ try {
   check('…kept apart from the onboarding ones', !r.data.some((t) => t.id === resignTpl.id));
   r = await hr('POST', `/offboarding/${resignId}/checklist`, { templateId: resignTpl.id });
   const handover = r.data.items?.find((i) => /handover/i.test(i.title));
+  check('…and leaves HR’s inbox once sent', !(await hr('GET', '/approvals')).data.some((a) => a.kind === 'resignation' && a.entityId === resignId));
   check('HR sends the offboarding checklist', r.status === 200 && r.data.status === 'in_progress' && r.data.items.length >= 5 && handover?.asks_for_note === 1 && r.data.items.every((i) => i.due_at <= r.data.ends_at), r.data);
   check('…the leaver is told (bell + email)', /offboarding checklist/i.test(lastEmail(supEmail)?.subject || ''), lastEmail(supEmail)?.subject);
   r = await sup('PATCH', `/offboarding/items/${handover.id}`, { done: true });
@@ -2198,7 +2394,7 @@ try {
   r = await hr('GET', '/notifications');
   check('…and HR is told', r.data.items.some((n) => n.type === 'offboarding.withdrawn'));
 
-  r = await owner('POST', '/employees', { firstName: 'Temi', lastName: 'Ade', email: `temi${stamp}@test.ng`, sendInvite: false });
+  r = await owner('POST', '/employees', { firstName: 'Temi', lastName: 'Ade', email: `temi${stamp}@test.ng`, departmentId: deptId, sendInvite: false });
   const temiId = r.data.employee.id;
   r = await sup('POST', '/offboarding', { employeeId: temiId, exitType: 'termination', templateId: quickTpl.id });
   check('employees can’t exit people', r.status === 403);
@@ -2219,7 +2415,7 @@ try {
   r = await hr('GET', `/offboarding/${termId}`);
   check('…and the offboarding shows “exited”', r.data.status === 'exited' && r.data.exited_at, r.data.status);
 
-  r = await owner('POST', '/employees', { firstName: 'Bayo', lastName: 'Lawal', email: `bayo${stamp}@test.ng`, sendInvite: false });
+  r = await owner('POST', '/employees', { firstName: 'Bayo', lastName: 'Lawal', email: `bayo${stamp}@test.ng`, departmentId: deptId, sendInvite: false });
   const bayoId = r.data.employee.id;
   r = await hr('POST', '/offboarding', { employeeId: bayoId, exitType: 'resignation', lastDay: addDaysIso(todayIso, 10) });
   check('HR records a resignation they received (their own last day)', r.data.status === 'notice' && r.data.last_day === addDaysIso(todayIso, 10) && !r.data.template_name, r.data);
@@ -2663,7 +2859,7 @@ try {
   console.log('\nOne person, two companies: pick a company at log-in');
   // Kemi works at Ada Fashion…
   const kemiEmail = `kemi${stamp}@test.ng`;
-  r = await owner('POST', '/employees', { firstName: 'Kemi', lastName: 'Ade', email: kemiEmail, sendInvite: true, roleId: roles.Employee });
+  r = await owner('POST', '/employees', { firstName: 'Kemi', lastName: 'Ade', email: kemiEmail, departmentId: deptId, sendInvite: true, roleId: roles.Employee });
   const kemiInA = r.data.employee?.id;
   const kemi = client();
   r = await kemi('POST', `/invites/${linkFor(kemiEmail)}/accept`, { password: 'kemi12345' });
@@ -2674,7 +2870,8 @@ try {
   r = await bossB('POST', '/auth/verify-otp', { challengeToken: r.data.challengeToken, code: codeFor(bossBEmail) });
   check('a second company signs up', r.status === 200 && r.data.organization?.name === 'Bello Foods', r.data);
   const orgB = r.data.organization.id;
-  r = await bossB('POST', '/employees', { firstName: 'Kemi', lastName: 'Ade', email: kemiEmail, sendInvite: true, roleId: (await bossB('GET', '/organization/structure')).data.roles.find((x) => x.name === 'Employee').id });
+  const structureB = (await bossB('GET', '/organization/structure')).data;
+  r = await bossB('POST', '/employees', { firstName: 'Kemi', lastName: 'Ade', email: kemiEmail, departmentId: structureB.departments[0].id, sendInvite: true, roleId: structureB.roles.find((x) => x.name === 'Employee').id });
   const chidiInB = r.data.employee?.id;
   const kemiInvite = linkFor(kemiEmail); // read now: the onboarding email comes next
   check('Bello Foods hires Kemi, who already works at Ada Fashion', r.status === 201, r.data);

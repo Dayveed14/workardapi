@@ -32,10 +32,8 @@ export const PERMISSIONS = [
   { key: 'documents.manage', module: 'Documents', label: 'Upload & delete employee documents', scoped: true },
 
   { key: 'attendance.view', module: 'Attendance', label: 'View attendance register', scoped: true },
-  { key: 'attendance.review', module: 'Attendance', label: 'Approve or reject flagged clock-ins', scoped: true },
 
   { key: 'leave.view', module: 'Leave', label: 'View leave requests', scoped: true },
-  { key: 'leave.approve', module: 'Leave', label: 'Approve or reject leave', scoped: true },
 
   // Phase 2   scope is based on who the customer account is ASSIGNED to
   { key: 'customers.view', module: 'Customers (CRM)', label: 'View customers & their activity', scoped: true },
@@ -73,7 +71,7 @@ export const PERMISSIONS = [
   { key: 'meetings.schedule', module: 'Meetings', label: 'Schedule meetings for a whole group (team, department…)', scoped: true },
 
   // Staff requests   line managers ("Reports to") always approve their own reports' advances & loans
-  { key: 'requests.approve', module: 'Staff requests', label: 'Approve salary advances & loans (when there is no line manager)', scoped: true },
+  { key: 'loans.approve', module: 'Requests', label: 'Approve salary advances & loans (Finance, after the line manager endorses)', scoped: false },
   { key: 'feedback.manage', module: 'Staff requests', label: 'Read & reply to staff feedback, complaints and suggestions', scoped: false },
 
   // Daily reports   the owner decides who else may set up report forms. Reading a person's
@@ -85,6 +83,10 @@ export const PERMISSIONS = [
   { key: 'phone.view', module: 'Business Phone', label: 'See calls & listen to recordings', scoped: true },
   { key: 'phone.review', module: 'Business Phone', label: 'Flag & review calls', scoped: true },
   { key: 'phone.manage', module: 'Business Phone', label: 'Set up the phone: staff lines, menu, hours, recording', scoped: false },
+
+  // HR desk: told when leave / attendance changes are approved (for records & payroll), handles
+  // resignations, signs off reviews & individual targets, and gets the "not acted on" emails
+  { key: 'people.hr', module: 'HR', label: 'HR desk: leave & attendance records, resignations, review & target sign-off', scoped: false },
 
   { key: 'organization.manage', module: 'Settings', label: 'Manage branches, departments, teams & leave types', scoped: false },
   { key: 'roles.manage', module: 'Settings', label: 'Manage roles & assign roles', scoped: false },
@@ -115,9 +117,7 @@ export const DEFAULT_ROLES = [
       'documents.view': 'all',
       'documents.manage': 'all',
       'attendance.view': 'all',
-      'attendance.review': 'all',
       'leave.view': 'all',
-      'leave.approve': 'all',
       'payroll.view': 'all',
       'payroll.manage': 'all',
       'tasks.view': 'all',
@@ -129,7 +129,7 @@ export const DEFAULT_ROLES = [
       'announcements.post': 'all',
       'resources.manage': 'all',
       'meetings.schedule': 'all',
-      'requests.approve': 'all',
+      'people.hr': 'all',
       'feedback.manage': 'all',
     },
   },
@@ -137,6 +137,7 @@ export const DEFAULT_ROLES = [
     name: 'Finance Officer',
     description: 'Handles money: invoices, payments, expenses, reports, and approves & pays payroll.',
     permissions: {
+      'loans.approve': 'all',
       'dashboard.view': 'all',
       'employees.view': 'all',
       'attendance.view': 'all',
@@ -160,9 +161,7 @@ export const DEFAULT_ROLES = [
       'dashboard.view': 'all',
       'employees.view': 'all',
       'attendance.view': 'all',
-      'attendance.review': 'all',
       'leave.view': 'all',
-      'leave.approve': 'all',
       'customers.view': 'all',
       'customers.manage': 'all',
       'invoices.view': 'all',
@@ -188,9 +187,7 @@ export const DEFAULT_ROLES = [
       'employees.view': 'team',
       'documents.view': 'team',
       'attendance.view': 'team',
-      'attendance.review': 'team',
       'leave.view': 'team',
-      'leave.approve': 'team',
       'customers.view': 'team',
       'customers.manage': 'team',
       'tasks.view': 'team',

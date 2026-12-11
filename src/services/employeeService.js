@@ -20,8 +20,27 @@ async function checkReferences(orgId, data) {
   if (data.branchId && !(await branchModel.findById(orgId, data.branchId))) errors.branchId = 'Choose a valid branch';
   if (data.departmentId && !(await departmentModel.findById(orgId, data.departmentId))) errors.departmentId = 'Choose a valid department';
   if (data.teamId && !(await teamModel.findById(orgId, data.teamId))) errors.teamId = 'Choose a valid team';
-  if (data.managerId && !(await employeeModel.findById(orgId, data.managerId))) errors.managerId = 'Choose a valid manager';
+  if (data.managerId) {
+    const manager = await employeeModel.findById(orgId, data.managerId);
+    if (!manager || manager.status !== 'active') errors.managerId = 'Choose someone who works here';
+  }
   if (Object.keys(errors).length) throw new AppError(422, 'Please check the highlighted fields', errors);
+}
+
+// "Reports to" can't go round in a circle (A reports to B, B reports to A)
+async function checkNoLoop(orgId, employeeId, managerId) {
+  if (!managerId) return;
+  if (Number(managerId) === Number(employeeId)) throw new AppError(422, 'Please check the highlighted fields', { managerId: 'Someone can’t report to themselves' });
+  const up = await employeeModel.managerMap(orgId);
+  let current = Number(managerId);
+  const seen = new Set();
+  while (current && !seen.has(current)) {
+    if (current === Number(employeeId)) {
+      throw new AppError(422, 'Please check the highlighted fields', { managerId: 'This person already reports (directly or further down) to them. Choose someone above them' });
+    }
+    seen.add(current);
+    current = up.get(current);
+  }
 }
 
 export async function listEmployees(auth, scope, query) {
@@ -35,8 +54,49 @@ export async function listEmployees(auth, scope, query) {
   return { employees: rows, total, page, pages: Math.max(1, Math.ceil(total / limit)) };
 }
 
+// With their line manager ("Reports to") and the people who report to them
 export async function getEmployee(auth, id) {
-  return getEmployeeOrFail(auth, 'employees.view', id, { allowSelf: true });
+  const employee = await getEmployeeOrFail(auth, 'employees.view', id, { allowSelf: true });
+  const [manager, up, everyone] = await Promise.all([employeeModel.lineManagerOf(auth.orgId, employee.id), employeeModel.managerMap(auth.orgId), employeeModel.chart(auth.orgId)]);
+  const person = (e) => ({ id: e.id, name: `${e.first_name} ${e.last_name}`, jobTitle: e.job_title, photoUrl: e.photo_url });
+  return {
+    ...employee,
+    reportsTo: manager ? person(manager) : null,
+    reportsToIsDefault: Boolean(manager) && Number(employee.manager_id) !== Number(manager.id), // from team / department, not set on them
+    directReports: everyone.filter((e) => up.get(Number(e.id)) === Number(employee.id)).map(person),
+  };
+}
+
+// ---------- The organogram ----------
+// Everyone and who they report to. Nobody above them (and not the owner) → under the owner.
+// HR / whoever can edit staff also get "Needs fixing": people with no department.
+// (No line manager set and no team / department head above them = they report to the owner.)
+export async function orgChart(auth) {
+  const [rows, up] = await Promise.all([employeeModel.chart(auth.orgId), employeeModel.managerMap(auth.orgId)]);
+  const owner = rows.find((r) => r.is_owner);
+  const people = rows.map((r) => {
+    const managerId = up.get(Number(r.id)) ?? (r.is_owner || !owner ? null : owner.id);
+    return {
+      id: r.id,
+      name: `${r.first_name} ${r.last_name}`,
+      jobTitle: r.job_title,
+      photoUrl: r.photo_url,
+      departmentId: r.department_id,
+      department: r.department_name,
+      isOwner: r.is_owner,
+      managerId,
+      noLineManager: !r.is_owner && !up.has(Number(r.id)),
+    };
+  });
+  const canFix = Boolean(auth.permissions['employees.edit']) || Boolean(auth.role?.isOwner);
+  return {
+    people,
+    needsFixing: canFix
+      ? people
+          .filter((p) => !p.isOwner && !p.departmentId)
+          .map((p) => ({ id: p.id, name: p.name, jobTitle: p.jobTitle, problems: ['No department'] }))
+      : [],
+  };
 }
 
 export async function createEmployee(auth, data) {
@@ -78,6 +138,7 @@ export async function updateEmployee(auth, id, data) {
     }
   }
   await checkReferences(auth.orgId, data);
+  if (data.managerId !== undefined) await checkNoLoop(auth.orgId, id, data.managerId);
   await employeeModel.update(auth.orgId, id, data);
   await auditModel.log({ orgId: auth.orgId, userId: auth.userId, action: 'employee.updated', entityType: 'employee', entityId: id });
   return employeeModel.findById(auth.orgId, id);

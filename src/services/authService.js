@@ -6,6 +6,7 @@ import * as organizationModel from '../models/organizationModel.js';
 import * as notificationModel from '../models/notificationModel.js';
 import * as membershipModel from '../models/membershipModel.js';
 import * as employeeModel from '../models/employeeModel.js';
+import * as departmentModel from '../models/departmentModel.js';
 import * as refreshTokenModel from '../models/refreshTokenModel.js';
 import * as auditModel from '../models/auditModel.js';
 import * as subscriptionModel from '../models/subscriptionModel.js';
@@ -112,9 +113,11 @@ export async function register({ fullName, organizationName, email, phone, passw
     const trialEnd = billing.enabled ? addDays(toDateString(), billing.trialDays - 1) : null;
     await subscriptionModel.create(orgId, billing.enabled ? plan : 'enterprise', trialEnd, db);
 
-    // The owner is also an employee (so they can clock in, appear in the directory, etc.)
+    // The owner is also an employee (so they can clock in, appear in the directory, etc.),
+    // in a "Management" department they head (everyone is in a department)
     const [firstName, ...rest] = fullName.trim().split(/\s+/);
-    await employeeModel.create(
+    const departmentId = await departmentModel.create(orgId, { name: 'Management' }, db);
+    const ownerEmployeeId = await employeeModel.create(
       orgId,
       {
         userId: newUserId,
@@ -124,10 +127,12 @@ export async function register({ fullName, organizationName, email, phone, passw
         phone,
         jobTitle: 'Owner',
         branchId,
+        departmentId,
         startDate: toDateString(),
       },
       db
     );
+    await departmentModel.update(orgId, departmentId, { name: 'Management', headEmployeeId: ownerEmployeeId }, db);
     await auditModel.log({ orgId, userId: newUserId, action: 'organization.created', details: organizationName }, db);
     return newUserId;
   });

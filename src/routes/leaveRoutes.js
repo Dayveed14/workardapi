@@ -9,6 +9,8 @@ const router = Router();
 router.use(requireAuth);
 
 router.get('/', requirePermission('leave.view'), validate(leaveListSchema, 'query'), leaveController.list);
-router.patch('/:id/review', requirePermission('leave.approve'), validate(reviewSchema), leaveController.review);
+// Deciding: the line manager (or whoever it moved up to, or an owner), checked by approvalService
+router.get('/awaiting', leaveController.awaiting);
+router.patch('/:id/review', validate(reviewSchema), leaveController.review);
 
 export default router;

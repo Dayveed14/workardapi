@@ -48,3 +48,6 @@ export const attendance = asyncHandler(async (req, res) => {
 export const leave = asyncHandler(async (req, res) => {
   res.json(await leaveService.employeeLeave(req.auth, req.params.id));
 });
+
+// GET /api/employees/chart   the organogram (and, for HR, who needs a department / line manager)
+export const chart = asyncHandler(async (req, res) => res.json(await employeeService.orgChart(req.auth)));

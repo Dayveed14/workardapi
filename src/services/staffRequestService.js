@@ -6,17 +6,20 @@ import * as employeePayModel from '../models/employeePayModel.js';
 import * as payrollRunModel from '../models/payrollRunModel.js';
 import * as auditModel from '../models/auditModel.js';
 import { notify, notifyEmployees, reviewersFor } from './notificationService.js';
+import * as approvalService from './approvalService.js';
 import { withTransaction } from '../config/db.js';
 import { repaymentPlan } from '../config/requestRules.js';
 import { getRules } from './requestSettingsService.js';
-import { scopeCondition } from '../utils/scope.js';
 import { formatNaira } from '../utils/money.js';
 import AppError from '../utils/AppError.js';
 
 // ============================================================
 // SALARY ADVANCES & LOANS
-//   employee asks  → their line manager ("Reports to") approves or rejects
-//                    (no line manager → whoever has requests.approve over them)
+//   employee asks  → 1. their line manager endorses it (or turns it down). They know the
+//                       person, so they can spot a request that doesn't add up.
+//                    2. Finance (loans.approve) approves or rejects it. A Finance person's own
+//                       request, or a company with nobody in Finance, goes to the owner.
+//                    (approvalService: 24h reminders, moves up the line after 3 days)
 //   payroll team   → pays the money out and clicks "Mark as paid out"
 //   every payroll  → the monthly repayment is deducted automatically
 //                    (shown on the payslip), until it's all repaid
@@ -113,39 +116,34 @@ export async function createRequest(auth, { type, amountKobo, reason }) {
     return requestModel.findById(auth.orgId, id);
   }
 
-  // Tell whoever approves: the line manager, or (if none) people with requests.approve over them
+  // Step 1: their line manager endorses it
   const request = await requestModel.findById(auth.orgId, id);
-  const approvers = await approverUserIds(auth.orgId, request);
-  await notify(auth.orgId, approvers, {
-    type: 'request.new',
-    title: `${auth.userName} asked for a ${TYPE_NAMES[type]} of ${formatNaira(amountKobo)}`,
-    body: reason || null,
-    link: '/requests?tab=approvals',
-    actorUserId: auth.userId,
+  await approvalService.open(auth.orgId, {
+    kind: 'loan_endorse',
+    entityId: id,
+    subjectEmployeeId: me.id,
+    requestedBy: auth.userId,
+    title: `${auth.userName}: ${TYPE_NAMES[type]} of ${formatNaira(amountKobo)}${reason ? ` · ${reason}` : ''}`,
+    link: '/approvals',
   });
   return request;
 }
 
-async function approverUserIds(orgId, request) {
-  if (request.manager_id) {
-    const manager = await employeeModel.findById(orgId, request.manager_id);
-    if (manager?.user_id && manager.status === 'active') return [manager.user_id];
-  }
-  return (await reviewersFor(orgId, request.employee_id, 'requests.approve')).map((r) => r.userId);
+// Which step a pending request is at, and the approval waiting on it
+async function currentStep(orgId, request) {
+  if (request.status !== 'pending') return { stage: null, approval: null };
+  const kind = request.endorsed_at ? 'loan_approve' : 'loan_endorse';
+  return { stage: request.endorsed_at ? 'approve' : 'endorse', kind, approval: await approvalService.pendingFor(orgId, kind, request.id) };
 }
 
-// The line manager, or someone whose requests.approve scope covers them   never yourself
-async function canDecide(auth, request) {
-  if (auth.employee?.id === request.employee_id) return false;
-  if (auth.employee && request.manager_id === auth.employee.id) return true;
-  // With a line manager set, only they decide (the owner can always step in)
-  if (request.manager_id && !auth.role.isOwner) {
-    const manager = await employeeModel.findById(auth.orgId, request.manager_id);
-    if (manager?.status === 'active' && manager.user_id) return false;
-  }
-  const scope = auth.permissions['requests.approve'];
-  if (!scope) return false;
-  return Boolean(await employeeModel.findInScope(auth.orgId, request.employee_id, scopeCondition(scope, auth.employee)));
+async function withStep(auth, request) {
+  const step = await currentStep(auth.orgId, request);
+  return {
+    ...request,
+    stage: step.stage,
+    waitingFor: step.approval ? approvalService.publicApproval(step.approval).approver : null,
+    canDecide: approvalService.canAct(auth, step.approval),
+  };
 }
 
 async function getOrFail(auth, id) {
@@ -161,15 +159,15 @@ export async function listRequests(auth, view) {
     return requestModel.list(auth.orgId, { sql: 'r.employee_id = ?', params: [me.id] });
   }
   if (view === 'approvals') {
-    // People who report to me, plus anyone my requests.approve scope covers
-    const scope = auth.permissions['requests.approve'];
-    const byScope = scope ? scopeCondition(scope, auth.employee) : { sql: '1=0', params: [] };
-    const rows = await requestModel.list(
-      auth.orgId,
-      { sql: `(e.manager_id = ? OR ${byScope.sql}) AND r.employee_id <> ?`, params: [auth.employee?.id ?? -1, ...byScope.params, auth.employee?.id ?? -1] }
-    );
+    // Waiting for me (to endorse or approve), plus ones I've already handled
+    const waiting = (await approvalService.inbox(auth)).filter((a) => (a.kind === 'loan_endorse' || a.kind === 'loan_approve') && a.canAct).map((a) => a.entityId);
+    const me = auth.employee?.id ?? -1;
+    const rows = await requestModel.list(auth.orgId, {
+      sql: `r.employee_id <> ? AND (${waiting.length ? 'r.id IN (?) OR ' : ''}r.endorsed_by = ? OR r.decided_by = ?${auth.permissions['loans.approve'] || auth.role?.isOwner ? " OR r.status <> 'cancelled'" : ''})`,
+      params: [me, ...(waiting.length ? [waiting] : []), auth.userId, auth.userId],
+    });
     const result = [];
-    for (const r of rows) result.push({ ...r, canDecide: r.status === 'pending' && (await canDecide(auth, r)) });
+    for (const r of rows) result.push(await withStep(auth, r));
     return result;
   }
   if (view === 'payouts') {
@@ -180,27 +178,68 @@ export async function listRequests(auth, view) {
 }
 
 export async function getRequest(auth, id) {
-  const request = await getOrFail(auth, id);
+  const request = await withStep(auth, await getOrFail(auth, id));
   const mine = auth.employee?.id === request.employee_id;
-  if (!mine && !auth.permissions['payroll.manage'] && !(await canDecide(auth, request)) && request.manager_id !== auth.employee?.id) {
-    throw new AppError(404, 'Request not found');
-  }
-  return { ...request, repayments: await requestModel.repaymentsFor(request.id) };
+  const involved =
+    request.canDecide ||
+    Number(request.endorsed_by) === Number(auth.userId) ||
+    Number(request.decided_by) === Number(auth.userId) ||
+    auth.permissions['loans.approve'] ||
+    auth.permissions['payroll.manage'] ||
+    auth.role?.isOwner ||
+    (await employeeModel.lineManagerOf(auth.orgId, request.employee_id))?.id === auth.employee?.id;
+  if (!mine && !involved) throw new AppError(404, 'Request not found');
+  return { ...request, repayments: await requestModel.repaymentsFor(request.id), trail: await approvalService.trail(auth.orgId, 'loan_endorse', id).then(async (t) => [...t, ...(await approvalService.trail(auth.orgId, 'loan_approve', id))]) };
 }
 
+// Step 1 (line manager endorses) or step 2 (Finance / owner approves): whichever it's at
 export async function decide(auth, id, { decision, note }) {
   const request = await getOrFail(auth, id);
-  if (!(await canDecide(auth, request))) throw new AppError(403, 'Only their line manager can approve this');
+  if (request.status !== 'pending') throw new AppError(409, 'This request has already been decided');
+  const step = await currentStep(auth.orgId, request);
+  await approvalService.assertCanAct(auth, step.kind, id);
+  const name = `${request.first_name} ${request.last_name}`;
+  const what = `${TYPE_NAMES[request.type]} of ${formatNaira(request.amount_kobo)}`;
+
+  // The line manager endorses → it goes to Finance (or the owner)
+  if (step.stage === 'endorse' && decision === 'approved') {
+    await withTransaction(async (db) => {
+      const locked = await requestModel.lock(auth.orgId, id, db);
+      if (locked.status !== 'pending' || locked.endorsed_at) throw new AppError(409, 'This request has already been endorsed');
+      if (!(await approvalService.close(auth, 'loan_endorse', id, 'approved', note || null, db))) throw new AppError(409, 'This request has already been endorsed');
+      await requestModel.setStatus(auth.orgId, id, { endorsed_by: auth.userId, endorsed_at: new Date(), endorse_note: note || null }, db);
+    });
+    await auditModel.log({ orgId: auth.orgId, userId: auth.userId, action: 'request.endorsed', entityType: 'employee', entityId: request.employee_id, details: what });
+    const approval = await approvalService.open(auth.orgId, {
+      kind: 'loan_approve',
+      entityId: id,
+      subjectEmployeeId: request.employee_id,
+      requestedBy: request.employee_user_id,
+      title: `${name}: ${what} (endorsed by ${auth.userName})${request.reason ? ` · ${request.reason}` : ''}`,
+      link: '/approvals',
+    });
+    await notifyEmployees(auth.orgId, [request.employee_id], {
+      type: 'request.endorsed',
+      title: `${auth.userName} endorsed your ${what}`,
+      body: `It’s now with ${approvalService.publicApproval(approval).approver} to approve.`,
+      link: '/requests',
+      actorUserId: auth.userId,
+    });
+    return getRequest(auth, id);
+  }
+
+  // Turned down at either step, or approved by Finance / the owner
   await withTransaction(async (db) => {
     const locked = await requestModel.lock(auth.orgId, id, db);
     if (locked.status !== 'pending') throw new AppError(409, 'This request has already been decided');
+    if (!(await approvalService.close(auth, step.kind, id, decision, note || null, db))) throw new AppError(409, 'This request has already been decided');
     await requestModel.setStatus(auth.orgId, id, { status: decision, decided_by: auth.userId, decided_at: new Date(), decision_note: note || null }, db);
   });
-  await auditModel.log({ orgId: auth.orgId, userId: auth.userId, action: `request.${decision}`, entityType: 'employee', entityId: request.employee_id, details: `${TYPE_NAMES[request.type]} ${formatNaira(request.amount_kobo)}` });
+  await auditModel.log({ orgId: auth.orgId, userId: auth.userId, action: `request.${decision}`, entityType: 'employee', entityId: request.employee_id, details: `${what}${step.stage === 'endorse' ? ' (not endorsed by line manager)' : ''}` });
 
   await notifyEmployees(auth.orgId, [request.employee_id], {
     type: `request.${decision}`,
-    title: `Your ${TYPE_NAMES[request.type]} of ${formatNaira(request.amount_kobo)} was ${decision}`,
+    title: decision === 'approved' ? `Your ${what} was approved` : `Your ${what} was ${step.stage === 'endorse' ? 'not endorsed by your line manager' : 'rejected'}`,
     body: note || (decision === 'approved' ? 'The payroll team will pay it out.' : null),
     link: '/requests',
     actorUserId: auth.userId,
@@ -210,7 +249,7 @@ export async function decide(auth, id, { decision, note }) {
     const payroll = await reviewersFor(auth.orgId, request.employee_id, 'payroll.manage');
     await notify(auth.orgId, payroll.map((p) => p.userId), {
       type: 'request.to_pay',
-      title: `Pay out: ${request.first_name} ${request.last_name}’s ${TYPE_NAMES[request.type]} of ${formatNaira(request.amount_kobo)}`,
+      title: `Pay out: ${name}’s ${what}`,
       link: '/requests?tab=payouts',
       actorUserId: auth.userId,
     });
@@ -255,6 +294,7 @@ export async function cancel(auth, id) {
   if (request.employee_id !== auth.employee?.id) throw new AppError(404, 'Request not found');
   if (request.status !== 'pending') throw new AppError(409, 'Only a request that hasn’t been decided can be cancelled');
   await requestModel.setStatus(auth.orgId, id, { status: 'cancelled' });
+  await approvalService.cancel(auth.orgId, request.endorsed_at ? 'loan_approve' : 'loan_endorse', id);
   return getRequest(auth, id);
 }
 
@@ -301,3 +341,7 @@ export async function recordRepaymentsForRun(orgId, runId, { period, paidAt, use
   });
   return counted;
 }
+
+// Decided from the Approvals inbox
+approvalService.register('loan_endorse', (auth, id, decision) => decide(auth, id, decision));
+approvalService.register('loan_approve', (auth, id, decision) => decide(auth, id, decision));

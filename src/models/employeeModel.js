@@ -209,27 +209,39 @@ export async function standingOf(orgId, userId, db = pool) {
 // Everyone above this employee in the reporting line: their line manager, the supervisor
 // of their team, and those people's managers and supervisors, all the way up.
 export async function bossesOf(orgId, employeeId, db = pool) {
+  const up = await managerMap(orgId, db);
   const bosses = new Set();
-  let level = [employeeId];
-  for (let depth = 0; depth < 15 && level.length; depth += 1) {
-    const [rows] = await db.query(
-      `SELECT e.manager_id, t.supervisor_employee_id
-         FROM employees e LEFT JOIN teams t ON t.id = e.team_id AND t.organization_id = e.organization_id
-        WHERE e.organization_id = ? AND e.id IN (?)`,
-      [orgId, level]
-    );
-    const next = [];
-    for (const r of rows) {
-      for (const id of [r.manager_id, r.supervisor_employee_id]) {
-        if (id && id !== employeeId && !bosses.has(id)) {
-          bosses.add(id);
-          next.push(id);
-        }
-      }
-    }
-    level = next;
+  let current = up.get(Number(employeeId));
+  while (current && !bosses.has(current) && current !== Number(employeeId)) {
+    bosses.add(current);
+    current = up.get(current);
   }
   return bosses;
+}
+
+// Everyone's line manager in one go: employee id → manager id ("Reports to", else the team
+// supervisor, else the department head; never themselves; only managers still working here).
+// Owners report to nobody. Used to walk the reporting line up (bossesOf) and down (reportsUnder).
+export async function managerMap(orgId, db = pool) {
+  const [rows] = await db.query(
+    `SELECT e.id, e.status, e.manager_id, t.supervisor_employee_id, d.head_employee_id,
+            EXISTS (SELECT 1 FROM memberships m JOIN roles r ON r.id = m.role_id
+                     WHERE m.user_id = e.user_id AND m.organization_id = e.organization_id AND m.status = 'active' AND r.is_owner = 1) AS is_owner
+       FROM employees e
+       LEFT JOIN teams t ON t.id = e.team_id AND t.organization_id = e.organization_id
+       LEFT JOIN departments d ON d.id = e.department_id AND d.organization_id = e.organization_id
+      WHERE e.organization_id = ?`,
+    [orgId]
+  );
+  const active = new Set(rows.filter((r) => r.status === 'active').map((r) => Number(r.id)));
+  const map = new Map();
+  for (const r of rows) {
+    if (r.is_owner) continue;
+    const id = Number(r.id);
+    const manager = [r.manager_id, r.supervisor_employee_id, r.head_employee_id].map((x) => (x ? Number(x) : null)).find((x) => x && x !== id && active.has(x));
+    if (manager) map.set(id, manager);
+  }
+  return map;
 }
 
 // Locks this person's employee row until the transaction ends, so two requests for the
@@ -241,17 +253,15 @@ export async function lockForUpdate(orgId, id, db) {
 // Everyone below this employee in the reporting line: people who report to them, people
 // in teams they supervise, and so on down (the opposite of bossesOf)
 export async function reportsUnder(orgId, employeeId, db = pool) {
+  const up = await managerMap(orgId, db);
+  const down = new Map();
+  for (const [person, manager] of up) down.set(manager, [...(down.get(manager) || []), person]);
   const below = new Set();
-  let level = [employeeId];
-  for (let depth = 0; depth < 15 && level.length; depth += 1) {
-    const [rows] = await db.query(
-      `SELECT e.id FROM employees e
-         LEFT JOIN teams t ON t.id = e.team_id AND t.organization_id = e.organization_id
-        WHERE e.organization_id = ? AND (e.manager_id IN (?) OR t.supervisor_employee_id IN (?))`,
-      [orgId, level, level]
-    );
-    level = rows.map((r) => r.id).filter((id) => id !== employeeId && !below.has(id));
-    level.forEach((id) => below.add(id));
+  let level = [Number(employeeId)];
+  while (level.length) {
+    const next = [];
+    for (const id of level) for (const child of down.get(id) || []) if (child !== Number(employeeId) && !below.has(child)) (below.add(child), next.push(child));
+    level = next;
   }
   return below;
 }
@@ -283,4 +293,49 @@ export async function lineOf(orgId, employeeId, db = pool) {
 export async function idsInScope(orgId, scope, db = pool) {
   const [rows] = await db.query(`SELECT e.id FROM employees e WHERE e.organization_id = ? AND ${scope.sql}`, [orgId, ...scope.params]);
   return rows.map((r) => Number(r.id));
+}
+
+// ---------- The reporting line ----------
+// A person's line manager: their "Reports to"; if not set, their team's supervisor; if not
+// that, their department's head. Never themselves; only someone still working here.
+// Owners report to nobody (checked by the caller, see authorityService.isOwnerEmployee).
+export async function lineManagerOf(orgId, employeeId, db = pool) {
+  const [[row]] = await db.query(
+    `SELECT e.id, e.manager_id, t.supervisor_employee_id, d.head_employee_id
+       FROM employees e
+       LEFT JOIN teams t ON t.id = e.team_id AND t.organization_id = e.organization_id
+       LEFT JOIN departments d ON d.id = e.department_id AND d.organization_id = e.organization_id
+      WHERE e.organization_id = ? AND e.id = ?`,
+    [orgId, employeeId]
+  );
+  if (!row) return null;
+  if ((await managerMap(orgId, db)).get(Number(employeeId)) === undefined) return null; // owner, or nobody above
+  for (const candidate of [row.manager_id, row.supervisor_employee_id, row.head_employee_id]) {
+    if (!candidate || Number(candidate) === Number(employeeId)) continue;
+    const [[manager]] = await db.query(
+      `SELECT e.id, e.user_id, e.first_name, e.last_name, e.job_title, e.photo_url, u.email
+         FROM employees e LEFT JOIN users u ON u.id = e.user_id
+        WHERE e.organization_id = ? AND e.id = ? AND e.status = 'active'`,
+      [orgId, candidate]
+    );
+    if (manager) return manager;
+  }
+  return null;
+}
+
+// Everyone active, with their line manager (for the organogram)
+export async function chart(orgId, db = pool) {
+  const [rows] = await db.query(
+    `SELECT e.id, e.first_name, e.last_name, e.job_title, e.photo_url, e.department_id, d.name AS department_name,
+            e.manager_id, t.supervisor_employee_id, d.head_employee_id,
+            EXISTS (SELECT 1 FROM memberships m JOIN roles r ON r.id = m.role_id
+                     WHERE m.user_id = e.user_id AND m.organization_id = e.organization_id AND m.status = 'active' AND r.is_owner = 1) AS is_owner
+       FROM employees e
+       LEFT JOIN teams t ON t.id = e.team_id AND t.organization_id = e.organization_id
+       LEFT JOIN departments d ON d.id = e.department_id AND d.organization_id = e.organization_id
+      WHERE e.organization_id = ? AND e.status = 'active'
+      ORDER BY e.first_name, e.last_name`,
+    [orgId]
+  );
+  return rows.map((r) => ({ ...r, is_owner: Boolean(r.is_owner) }));
 }

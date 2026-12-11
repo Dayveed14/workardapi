@@ -13,6 +13,7 @@ import { remindHolidaysStarting } from './organizationService.js';
 import { remindMissed } from './reportService.js';
 import { runDaily as phoneDaily } from './phoneService.js';
 import { runDaily as callsDaily } from './callService.js';
+import { runReminders as approvalReminders } from './approvalService.js';
 
 // ============================================================
 // DAILY JOBS
@@ -69,6 +70,9 @@ let lastBlogCheck = new Date();
 export async function runDailyJobs(now = new Date()) {
   const today = toDateString(now);
   const result = { recurringCreated: 0, flagsEscalated: 0, digestsSent: null };
+
+  // Approvals not acted on: 24h reminders, 3-day escalation (every run; each happens once)
+  result.approvals = await approvalReminders(now);
 
   result.recurringCreated = await generateRecurringTasks(today);
   // Flagged clock-ins nobody explained within 24 hours go to managers

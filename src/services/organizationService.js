@@ -101,7 +101,14 @@ export async function deleteBranch(auth, id) {
 }
 
 // ---------- Departments ----------
+async function checkHead(orgId, headEmployeeId) {
+  if (!headEmployeeId) return;
+  const head = await employeeModel.findById(orgId, headEmployeeId);
+  if (!head || head.status !== 'active') throw new AppError(422, 'Head of department not found', { headEmployeeId: 'Choose someone who works here' });
+}
+
 export async function createDepartment(auth, data) {
+  await checkHead(auth.orgId, data.headEmployeeId);
   const id = await departmentModel.create(auth.orgId, data);
   await auditModel.log({ orgId: auth.orgId, userId: auth.userId, action: 'department.created', entityType: 'department', entityId: id, details: data.name });
   return departmentModel.findById(auth.orgId, id);
@@ -109,7 +116,9 @@ export async function createDepartment(auth, data) {
 
 export async function updateDepartment(auth, id, data) {
   if (!(await departmentModel.findById(auth.orgId, id))) throw new AppError(404, 'Department not found');
+  await checkHead(auth.orgId, data.headEmployeeId);
   await departmentModel.update(auth.orgId, id, data);
+  await auditModel.log({ orgId: auth.orgId, userId: auth.userId, action: 'department.updated', entityType: 'department', entityId: id, details: data.name });
   return departmentModel.findById(auth.orgId, id);
 }
 

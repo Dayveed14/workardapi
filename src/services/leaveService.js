@@ -3,7 +3,8 @@ import * as auditModel from '../models/auditModel.js';
 import { getEmployeeOrFail } from './accessService.js';
 import { scopeCondition } from '../utils/scope.js';
 import { toDateString, countWorkingDays } from '../utils/dates.js';
-import { notify, notifyEmployees, reviewersFor } from './notificationService.js';
+import { notify, notifyEmployees } from './notificationService.js';
+import * as approvalService from './approvalService.js';
 import { withTransaction } from '../config/db.js';
 import * as employeeModel from '../models/employeeModel.js';
 import * as holidayModel from '../models/holidayModel.js';
@@ -75,14 +76,14 @@ export async function requestLeave(auth, { leaveTypeId, startDate, endDate, reas
     await auditModel.log({ orgId: auth.orgId, userId: auth.userId, action: 'leave.approved', entityType: 'employee', entityId: me.id, details: `${type.name}: ${startDate} → ${endDate} (owner)` });
     return leaveModel.findRequestById(auth.orgId, id);
   }
-  // Bell for whoever can approve it
-  const approvers = await reviewersFor(auth.orgId, me.id, 'leave.approve');
-  await notify(auth.orgId, approvers.map((a) => a.userId), {
-    type: 'leave.requested',
-    title: `${auth.userName} asked for ${days} day(s) of ${type.name}`,
-    body: `${startDate} → ${endDate}${reason ? ` · ${reason}` : ''}`,
-    link: '/leave?tab=approvals',
-    actorUserId: auth.userId,
+  // Their line manager decides (approvalService: reminders after 24h, moves up after 3 days)
+  await approvalService.open(auth.orgId, {
+    kind: 'leave',
+    entityId: id,
+    subjectEmployeeId: me.id,
+    requestedBy: auth.userId,
+    title: `${auth.userName}: ${days} day(s) of ${type.name}, ${startDate} → ${endDate}`,
+    link: '/approvals',
   });
   return leaveModel.findRequestById(auth.orgId, id);
 }
@@ -93,28 +94,66 @@ export async function cancelLeave(auth, requestId) {
   if (!request || request.employee_id !== me.id) throw new AppError(404, 'Leave request not found');
   if (request.status !== 'pending') throw new AppError(409, 'Only pending requests can be cancelled');
   await leaveModel.setStatus(auth.orgId, requestId, { status: 'cancelled' });
+  await approvalService.cancel(auth.orgId, 'leave', requestId);
   return leaveModel.findRequestById(auth.orgId, requestId);
 }
 
 // ---------- Managers ----------
+// The leave register (leave.view), each row saying whether I'm the one to decide it
 export async function listRequests(auth, scope, { status }) {
-  return leaveModel.listRequests(auth.orgId, scopeCondition(scope, auth.employee), { status });
+  const rows = await leaveModel.listRequests(auth.orgId, scopeCondition(scope, auth.employee), { status });
+  return withDecideFlags(auth, rows);
 }
 
+async function withDecideFlags(auth, rows) {
+  const result = [];
+  for (const r of rows) {
+    const approval = r.status === 'pending' ? await approvalService.pendingFor(auth.orgId, 'leave', r.id) : null;
+    result.push({ ...r, can_decide: approvalService.canAct(auth, approval), waiting_for: approval ? approvalService.publicApproval(approval).approver : null });
+  }
+  return result;
+}
+
+// Leave waiting for MY decision (line managers without the register see these)
+export async function awaitingMe(auth) {
+  const mine = (await approvalService.inbox(auth)).filter((a) => a.kind === 'leave' && a.canAct);
+  const rows = [];
+  for (const a of mine) {
+    const r = await leaveModel.findRequestById(auth.orgId, a.entityId);
+    if (r) rows.push(r);
+  }
+  return withDecideFlags(auth, rows);
+}
+
+// Only the line manager decides (or whoever it moved up to, or an owner). Approved → HR is
+// told, for the records, attendance and payroll.
 export async function reviewLeave(auth, requestId, { decision, note }) {
   const request = await leaveModel.findRequestById(auth.orgId, requestId);
   if (!request) throw new AppError(404, 'Leave request not found');
   if (request.status !== 'pending') throw new AppError(409, 'This request has already been reviewed');
   if (auth.employee && auth.employee.id === request.employee_id) throw new AppError(403, 'You cannot approve your own leave');
+  await approvalService.assertCanAct(auth, 'leave', requestId);
 
-  await getEmployeeOrFail(auth, 'leave.approve', request.employee_id);
-
+  // Closing the approval first means two people clicking at once can't both decide
+  if (!(await approvalService.close(auth, 'leave', requestId, decision, note || null))) {
+    throw new AppError(409, 'This request has already been reviewed');
+  }
   await leaveModel.setStatus(auth.orgId, requestId, {
     status: decision,
     reviewedBy: auth.userId,
     note,
     reviewedAt: new Date(),
   });
+  if (decision === 'approved') {
+    await approvalService.tellHr(auth.orgId, {
+      type: 'leave.recorded',
+      title: `Leave approved for ${request.first_name} ${request.last_name}: ${request.leave_type}, ${request.start_date} → ${request.end_date}`,
+      body: `Approved by ${auth.userName}. It’s on their attendance and leave balance.`,
+      link: '/leave',
+      actorUserId: auth.userId,
+      exceptEmployeeId: request.employee_id,
+    });
+  }
   await auditModel.log({
     orgId: auth.orgId,
     userId: auth.userId,
@@ -138,3 +177,6 @@ export async function employeeLeave(auth, employeeId) {
   const [requests, balances] = await Promise.all([leaveModel.listForEmployee(employeeId), getBalances(auth.orgId, employeeId)]);
   return { requests, balances };
 }
+
+// Decided from the Approvals inbox
+approvalService.register('leave', (auth, id, decision) => reviewLeave(auth, id, decision));

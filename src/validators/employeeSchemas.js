@@ -13,9 +13,9 @@ const employeeFields = {
   jobTitle: optionalText(120),
   employmentType: z.enum(['full_time', 'part_time', 'contract', 'intern']).default('full_time'),
   branchId: optionalId,
-  departmentId: optionalId,
+  departmentId: requiredId('Choose a department'), // everyone is in a department
   teamId: optionalId,
-  managerId: optionalId,
+  managerId: optionalId, // "Reports to" (empty = team supervisor, else head of department, else the owner)
   startDate: optionalDate,
   emergencyContactName: optionalText(120),
   emergencyContactPhone: optionalPhone,

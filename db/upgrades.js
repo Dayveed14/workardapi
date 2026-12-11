@@ -96,4 +96,20 @@ export async function runUpgrades(conn) {
   // Overdue tasks: a manager's reminder, at most once a day per task
   await addColumn(conn, 'tasks', 'reminded_on', 'DATE NULL AFTER recurring_task_id');
   await addColumn(conn, 'tasks', 'reminded_by', 'BIGINT UNSIGNED NULL AFTER reminded_on');
+
+  // One reporting line: heads of department; loans endorsed by the line manager first
+  await addColumn(conn, 'departments', 'head_employee_id', 'BIGINT UNSIGNED NULL AFTER name');
+  await addColumn(conn, 'staff_requests', 'endorsed_by', 'BIGINT UNSIGNED NULL AFTER decision_note');
+  await addColumn(conn, 'staff_requests', 'endorsed_at', 'DATETIME NULL AFTER endorsed_by');
+  await addColumn(conn, 'staff_requests', 'endorse_note', 'VARCHAR(255) NULL AFTER endorsed_at');
+
+  // Goals & KPIs: reviews score results (70%) + behaviours (30%), then HR signs them off
+  await addColumn(conn, 'review_settings', 'kpi_weight', 'TINYINT UNSIGNED NOT NULL DEFAULT 70 AFTER self_review');
+  await conn.query("ALTER TABLE reviews MODIFY status ENUM('self_review','manager_review','hr_signoff','acknowledgement','completed','cancelled') NOT NULL");
+  await addColumn(conn, 'reviews', 'kpi_score', 'DECIMAL(4,2) NULL AFTER overall_score');
+  await addColumn(conn, 'reviews', 'behaviour_score', 'DECIMAL(4,2) NULL AFTER kpi_score');
+  await addColumn(conn, 'reviews', 'kpi_weight', 'TINYINT UNSIGNED NULL AFTER behaviour_score');
+  await addColumn(conn, 'reviews', 'signed_off_by', 'BIGINT UNSIGNED NULL AFTER kpi_weight');
+  await addColumn(conn, 'reviews', 'signed_off_at', 'DATETIME NULL AFTER signed_off_by');
+  await addColumn(conn, 'reviews', 'signoff_note', 'VARCHAR(500) NULL AFTER signed_off_at');
 }

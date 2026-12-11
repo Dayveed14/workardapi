@@ -3,12 +3,13 @@ import { pool } from '../config/db.js';
 // Request + who it's for (alias "e"   permission scopes apply to it) + their line manager
 const SELECT = `
   SELECT r.*, e.first_name, e.last_name, e.photo_url, e.manager_id, e.user_id AS employee_user_id,
-         d.full_name AS decided_by_name, po.full_name AS paid_out_by_name,
+         d.full_name AS decided_by_name, po.full_name AS paid_out_by_name, en.full_name AS endorsed_by_name,
          (r.total_repayable_kobo - r.repaid_kobo) AS balance_kobo
     FROM staff_requests r
     JOIN employees e ON e.id = r.employee_id
     LEFT JOIN users d ON d.id = r.decided_by
-    LEFT JOIN users po ON po.id = r.paid_out_by`;
+    LEFT JOIN users po ON po.id = r.paid_out_by
+    LEFT JOIN users en ON en.id = r.endorsed_by`;
 
 export async function create(orgId, data, db = pool) {
   const [result] = await db.query(

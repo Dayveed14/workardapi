@@ -353,6 +353,49 @@ export function demoRequestEmail({ name, email, phone, company, size, message, l
   };
 }
 
+// ---------- Approvals: reminders & escalation ----------
+// To the approver: something has waited 24 hours for them
+export function approvalReminderEmail({ firstName, title, waitingSince, link }) {
+  return {
+    subject: `Waiting for your approval: ${title}`,
+    text: `Hi ${firstName}, this has been waiting for your approval since ${waitingSince}: ${title}. Please approve or decline it: ${link}`,
+    html: layout(`
+      <p>Hi ${esc(firstName)},</p>
+      <p>This has been waiting for your approval since <strong>${esc(waitingSince)}</strong>:</p>
+      <p style="font-size:17px;font-weight:bold;margin:16px 0">${esc(title)}</p>
+      <p>If it isn’t decided within 3 days, it moves to the next person up and HR is told.</p>
+      ${button(link, 'Approve or decline')}`),
+  };
+}
+
+// To the person who asked: their request is still waiting, call the approver
+export function approvalNudgeEmail({ firstName, title, approverName, link }) {
+  return {
+    subject: `Still waiting: ${title}`,
+    text: `Hi ${firstName}, your request "${title}" is still waiting for ${approverName}. You may want to give them a call to speed it up. ${link}`,
+    html: layout(`
+      <p>Hi ${esc(firstName)},</p>
+      <p>Your request <strong>${esc(title)}</strong> is still waiting for <strong>${esc(approverName)}</strong>.</p>
+      <p>You may want to give them a call to speed it up. If it isn’t decided within 3 days, it moves to the next person up.</p>
+      ${button(link, 'See my request')}`),
+  };
+}
+
+// To HR: an approver didn't act for 3 days; the request has moved up
+export function approvalEscalatedEmail({ firstName, title, subjectName, approverName, nextName, waitingSince, link }) {
+  return {
+    subject: `Not acted on for 3 days: ${title}`,
+    text: `Hi ${firstName}, ${approverName} did not act on ${subjectName ? `${subjectName}’s ` : ''}request "${title}" (waiting since ${waitingSince}). It has now moved to ${nextName}. You may want to follow up with ${approverName}. ${link}`,
+    html: layout(`
+      <p>Hi ${esc(firstName)},</p>
+      <p><strong>${esc(approverName)}</strong> did not act on ${subjectName ? `${esc(subjectName)}’s request` : 'a request'} for 3 days:</p>
+      <p style="font-size:17px;font-weight:bold;margin:16px 0">${esc(title)}</p>
+      <p>Waiting since ${esc(waitingSince)}. It has now moved to <strong>${esc(nextName)}</strong>.</p>
+      <p>You may want to follow up with ${esc(approverName)} about it.</p>
+      ${button(link, 'Open it')}`),
+  };
+}
+
 // To the person who booked a demo, straight away
 export function demoReceivedEmail({ name }) {
   return {

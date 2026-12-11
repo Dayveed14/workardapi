@@ -27,3 +27,6 @@ export const request = asyncHandler(async (req, res) => {
 export const cancel = asyncHandler(async (req, res) => {
   res.json(await leaveService.cancelLeave(req.auth, req.params.id));
 });
+
+// GET /api/leave/awaiting   leave waiting for my decision
+export const awaiting = asyncHandler(async (req, res) => res.json(await leaveService.awaitingMe(req.auth)));

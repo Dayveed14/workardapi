@@ -4,7 +4,8 @@ import * as employeeModel from '../models/employeeModel.js';
 import * as organizationModel from '../models/organizationModel.js';
 import * as auditModel from '../models/auditModel.js';
 import { checkCanExit, completeExit } from './employeeService.js';
-import { notify, reviewersFor, emailEach } from './notificationService.js';
+import { notify, emailEach } from './notificationService.js';
+import * as approvalService from './approvalService.js';
 import { sendEmail, resignationReceivedEmail, offboardingChecklistEmail } from './emailService.js';
 import { withTransaction } from '../config/db.js';
 import { toDateString, toDateTimeString, addDays, formatDateLong as formatDate } from '../utils/dates.js';
@@ -84,11 +85,18 @@ export async function mine(auth) {
 }
 
 // ---------- Starting ----------
+// A resignation goes to HR (people.hr; nobody in HR → the owner). Their line manager is told too.
 async function tellManagers(orgId, employeeId, note, emailFor) {
-  const people = await reviewersFor(orgId, employeeId, 'employees.exit');
-  await notify(orgId, people.map((p) => p.userId), note);
-  if (emailFor) await emailEach(people, emailFor);
+  const hr = (await approvalService.hrPeople(orgId)).filter((p) => Number(p.employeeId) !== Number(employeeId));
+  const manager = await employeeModel.lineManagerOf(orgId, employeeId);
+  const userIds = new Set(hr.map((p) => p.userId));
+  if (manager?.user_id) userIds.add(manager.user_id);
+  await notify(orgId, [...userIds], note);
+  if (emailFor) await emailEach(hr, emailFor);
 }
+
+// HR has dealt with it (checklist sent, exited, withdrawn, called off) → off their Approvals list
+const closeResignation = (auth, id, status) => approvalService.close(auth, 'resignation', id, status);
 
 async function createOffboarding(auth, employee, { exitType, reason, lastDay, endsAt, byEmployee }) {
   try {
@@ -118,6 +126,15 @@ export async function resign(auth, { reason }) {
   const id = await createOffboarding(auth, employee, { exitType: 'resignation', reason, lastDay, endsAt: endOfDay(lastDay), byEmployee: true });
 
   await auditModel.log({ orgId: auth.orgId, userId: auth.userId, action: 'offboarding.resigned', entityType: 'employee', entityId: employee.id, details: `last day ${lastDay}` });
+  // HR's to act on it (send the checklist): reminders after 24h, moves to the owner after 3 days
+  await approvalService.open(auth.orgId, {
+    kind: 'resignation',
+    entityId: id,
+    subjectEmployeeId: employee.id,
+    requestedBy: auth.userId,
+    title: `${name(employee)} resigned: last day ${formatDate(lastDay)}. Send the offboarding checklist`,
+    link: link(id),
+  });
   await tellManagers(
     auth.orgId,
     employee.id,
@@ -209,6 +226,7 @@ export async function sendChecklist(auth, id, templateId) {
       }),
     }).catch((err) => console.error('Offboarding email failed:', err.message));
   }
+  await closeResignation(auth, o.id, 'approved');
   return get(auth, o.id);
 }
 
@@ -288,6 +306,7 @@ export async function exitNow(auth, id) {
   if (!['notice', 'in_progress'].includes(o.status)) throw new AppError(409, 'This offboarding is finished');
   const employee = await checkCanExit(auth, o.employee_id);
   await completeExit(auth.orgId, employee, toDateString(), auth.userId);
+  await closeResignation(auth, o.id, 'approved');
   return get(auth, o.id);
 }
 
@@ -297,6 +316,7 @@ export async function withdraw(auth, id) {
   if (o.employee_id !== myId(auth) || o.exit_type !== 'resignation') throw new AppError(403, 'Only the person who resigned can withdraw it');
   if (!['notice', 'in_progress'].includes(o.status)) throw new AppError(409, 'This is already finished');
   await offboardingModel.close(o.id, 'withdrawn');
+  await approvalService.cancel(auth.orgId, 'resignation', o.id);
   await auditModel.log({ orgId: auth.orgId, userId: auth.userId, action: 'offboarding.withdrawn', entityType: 'employee', entityId: o.employee_id });
   await tellManagers(auth.orgId, o.employee_id, { type: 'offboarding.withdrawn', title: `${name(o)} withdrew their resignation`, body: 'They’re staying. Nothing else changes.', link: link(o.id), actorUserId: auth.userId });
   return get(auth, o.id);
@@ -308,6 +328,7 @@ export async function cancel(auth, id) {
   const o = await getVisible(auth, id);
   if (!['notice', 'in_progress'].includes(o.status)) throw new AppError(409, 'This offboarding is finished');
   await offboardingModel.close(o.id, 'cancelled');
+  await closeResignation(auth, o.id, 'cancelled');
   await auditModel.log({ orgId: auth.orgId, userId: auth.userId, action: 'offboarding.cancelled', entityType: 'employee', entityId: o.employee_id });
   if (o.employee_user_id) {
     await notify(auth.orgId, [o.employee_user_id], { type: 'offboarding.cancelled', title: 'Your exit has been called off', body: 'You’re staying with the company. Speak to HR if you have questions.', link: '/dashboard', actorUserId: auth.userId });
@@ -319,6 +340,7 @@ export async function cancel(auth, id) {
 export async function processEndings() {
   const ended = await offboardingModel.listEnded();
   for (const o of ended) {
+    await approvalService.cancel(o.organization_id, 'resignation', o.id);
     const employee = await employeeModel.findById(o.organization_id, o.employee_id);
     if (!employee || employee.status === 'exited') {
       await offboardingModel.close(o.id, 'exited');

@@ -77,8 +77,10 @@ async function signUp(name, email, plan = 'enterprise') {
   r = await c('POST', '/auth/verify-otp', { challengeToken: r.data.challengeToken, code: codeFor(email) });
   return { c, session: r.data };
 }
+// Everyone is in a department: the "Management" one every company starts with
+const deptOf = async (c) => (await c('GET', '/organization/structure')).data.departments[0].id;
 async function invite(owner, roleId, first, email, extra = {}) {
-  const r = await owner('POST', '/employees', { firstName: first, lastName: 'Test', email, sendInvite: true, roleId, ...extra });
+  const r = await owner('POST', '/employees', { firstName: first, lastName: 'Test', email, sendInvite: true, roleId, departmentId: await deptOf(owner), ...extra });
   const c = client();
   await c('POST', `/invites/${linkFor(email)}/accept`, { password: 'pass12345' });
   return { c, id: r.data.employee.id };
@@ -95,7 +97,8 @@ try {
   const fin = await invite(owner, roles['Finance Officer'], 'Femi', `fin${stamp}@stress.ng`);
   const staff = await invite(owner, roles.Employee, 'Chidi', `staff${stamp}@stress.ng`);
   // 30 more staff on payroll, created at the same time (also a concurrency test)
-  const crowd = await times(30, (i) => owner('POST', '/employees', { firstName: `Worker${i}`, lastName: 'Crowd', email: `w${i}.${stamp}@stress.ng` }));
+  const mgmt = await deptOf(owner);
+  const crowd = await times(30, (i) => owner('POST', '/employees', { firstName: `Worker${i}`, lastName: 'Crowd', email: `w${i}.${stamp}@stress.ng`, departmentId: mgmt }));
   check('30 employees created at once, all saved, no duplicate staff numbers', crowd.every((x) => x.status === 201), statuses(crowd));
   const crowdIds = crowd.map((x) => x.data.employee.id);
   const payBody = (i, name) => ({
@@ -228,9 +231,15 @@ try {
   rows = await one("SELECT COUNT(*) AS n, COALESCE(SUM(amount_kobo),0) AS total FROM staff_requests WHERE employee_id = ? AND type = 'loan' AND status <> 'cancelled'", [staff.id]);
   check(`${N} loan requests at once (each 60% of the limit): the limit is never exceeded`, Number(rows.total) <= limits.loan.maxKobo, { n: rows.n, total: rows.total, max: limits.loan.maxKobo, s: statuses(loans) });
   const advId = adv.find((x) => x.status === 201)?.data.id;
-  const decisions = await times(20, (i) => hr.c('PATCH', `/requests/${advId}/decision`, { decision: i % 2 ? 'approved' : 'rejected' }));
-  const advRow = await one('SELECT status FROM staff_requests WHERE id = ?', [advId]);
-  check('20 approve/reject clicks at once: decided exactly once', decisions.filter((x) => x.status === 200).length === 1 && ['approved', 'rejected'].includes(advRow.status), { s: statuses(decisions), status: advRow.status });
+  // Step 1: the line manager (Hauwa) endorses: 20 clicks at once, the first one counts
+  const endorses = await times(20, () => hr.c('PATCH', `/requests/${advId}/decision`, { decision: 'approved' }));
+  let advRow = await one('SELECT status, endorsed_at FROM staff_requests WHERE id = ?', [advId]);
+  const [[endorseApprovals]] = await pool.query("SELECT COUNT(*) AS n FROM approvals WHERE kind = 'loan_approve' AND entity_id = ?", [advId]);
+  check('20 "endorse" clicks at once: endorsed once, sent to Finance once', endorses.filter((x) => x.status === 200).length === 1 && advRow.endorsed_at && advRow.status === 'pending' && Number(endorseApprovals.n) === 1, { s: statuses(endorses), n: endorseApprovals.n });
+  // Step 2: Finance approves or rejects: 20 clicks at once
+  const decisions = await times(20, (i) => fin.c('PATCH', `/requests/${advId}/decision`, { decision: i % 2 ? 'approved' : 'rejected' }));
+  advRow = await one('SELECT status FROM staff_requests WHERE id = ?', [advId]);
+  check('20 approve/reject clicks at once (Finance): decided exactly once', decisions.filter((x) => x.status === 200).length === 1 && ['approved', 'rejected'].includes(advRow.status), { s: statuses(decisions), status: advRow.status });
   if (advRow.status === 'approved') {
     const outs = await times(15, () => hr.c('POST', `/requests/${advId}/paid-out`));
     check('15 "paid out" clicks at once: paid out once', outs.filter((x) => x.status === 200).length === 1, statuses(outs));
@@ -251,6 +260,25 @@ try {
     [staff.id, bal.leaveTypeId, day(40)]
   );
   check(`${N} different leave requests at once: never more than the balance`, Number(used.days) <= bal.entitled + (bal.carriedOver || 0), { used: used.days, balance: bal, s: statuses(weeks) });
+
+  console.log('\nApprovals: inbox clicks, reminders & escalation');
+  const leaveId = (await one("SELECT id FROM leave_requests WHERE employee_id = ? AND status = 'pending' ORDER BY id LIMIT 1", [staff.id])).id;
+  const leaveApproval = (await hr.c('GET', '/approvals')).data.find((a) => a.kind === 'leave' && a.entityId === leaveId);
+  const inboxClicks = await times(20, (i) => hr.c('POST', `/approvals/${leaveApproval.id}/decide`, { decision: i % 2 ? 'approved' : 'rejected' }));
+  const leaveNow = await one('SELECT status FROM leave_requests WHERE id = ?', [leaveId]);
+  check('20 approve/decline clicks at once from the inbox: decided once', inboxClicks.filter((x) => x.status === 200).length === 1 && ['approved', 'rejected'].includes(leaveNow.status), { s: statuses(inboxClicks), status: leaveNow.status });
+  // Everything still waiting is now "25 hours old", then "73 hours old": 10 scheduler runs at once
+  const { runReminders } = await import('../src/services/approvalService.js');
+  await pool.query("UPDATE approvals SET assigned_at = NOW() - INTERVAL 25 HOUR WHERE organization_id = ? AND status = 'pending'", [orgA]);
+  const waitingCount = Number((await one("SELECT COUNT(*) AS n FROM approvals WHERE organization_id = ? AND status = 'pending'", [orgA])).n);
+  const runs = await Promise.all(Array.from({ length: 10 }, () => runReminders()));
+  const reminded = Number((await one("SELECT COUNT(*) AS n FROM approvals WHERE organization_id = ? AND reminded_at IS NOT NULL", [orgA])).n);
+  check(`10 reminder runs at once: each of the ${waitingCount} waiting approvals reminded once`, reminded === waitingCount && runs.reduce((s, x) => s + x.reminded, 0) >= waitingCount, { reminded, waitingCount });
+  await pool.query("UPDATE approvals SET assigned_at = NOW() - INTERVAL 73 HOUR WHERE organization_id = ? AND status = 'pending'", [orgA]);
+  await Promise.all(Array.from({ length: 10 }, () => runReminders()));
+  const movedRows = Number((await one("SELECT COUNT(*) AS n FROM approvals WHERE organization_id = ? AND status = 'moved'", [orgA])).n);
+  const [dupLive] = await pool.query("SELECT live_key, COUNT(*) AS n FROM approvals WHERE organization_id = ? AND status = 'pending' GROUP BY live_key HAVING n > 1", [orgA]);
+  check('10 escalation runs at once: each moved up once, never two live copies', movedRows <= waitingCount && dupLive.length === 0, { movedRows, waitingCount, dupLive });
 
   // ================================================================
   console.log('\nBilling: paying for a plan');
@@ -294,6 +322,7 @@ try {
     ['GET', `/payroll/${run.id}`], ['POST', `/payroll/${run2.id}/approve`], ['GET', `/payroll/payslips/${slipRow.id}`],
     ['GET', `/requests/${advRowAll.id}`], ['PATCH', `/requests/${advRowAll.id}/decision`, { decision: 'approved' }],
     ['PATCH', `/leave/${leaveRow.id}/review`, { decision: 'approved' }], ['DELETE', `/finance/entries/${entryRow.id}`],
+    ['POST', `/approvals/${(await one('SELECT id FROM approvals WHERE organization_id = ? ORDER BY id DESC LIMIT 1', [orgA])).id}/decide`, { decision: 'approved' }],
     ['PATCH', `/announcements/${annA}`, { isPinned: true }], ['DELETE', `/announcements/${annA}`], ['GET', `/announcements/${annA}/readers`],
     ['PATCH', `/resources/${resA}`, { body: '<p>Hacked</p>' }], ['DELETE', `/resources/${resA}`],
     ...(taskA ? [['GET', `/tasks/${taskA}`], ['PATCH', `/tasks/${taskA}`, { title: 'Hacked' }]] : []),

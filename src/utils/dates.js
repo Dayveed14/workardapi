@@ -108,3 +108,12 @@ export function periodFor(date, frequency) {
   const [y, m] = date.split('-').map(Number);
   return frequency === 'quarterly' ? `${y}-Q${Math.ceil(m / 3)}` : `${y}-${String(m).padStart(2, '0')}`;
 }
+
+// "11 Dec 2026, 09:30" (for emails). Accepts a Date or a "2026-12-11 09:30:00" string.
+export function formatDateTime(value) {
+  const d = value instanceof Date ? value : new Date(String(value).replace(' ', 'T'));
+  if (Number.isNaN(d.getTime())) return String(value);
+  const date = d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+  const time = d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+  return `${date}, ${time}`;
+}

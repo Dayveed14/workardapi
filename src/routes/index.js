@@ -31,6 +31,8 @@ import offboardingRoutes from './offboardingRoutes.js';
 import mailRoutes from './mailRoutes.js';
 import reportRoutes from './reportRoutes.js';
 import phoneRoutes from './phoneRoutes.js';
+import approvalRoutes from './approvalRoutes.js';
+import goalRoutes from './goalRoutes.js';
 import siteRoutes from './siteRoutes.js';
 import supportRoutes from './supportRoutes.js';
 
@@ -76,6 +78,8 @@ router.use('/offboarding', offboardingRoutes); // someone leaving: resignation /
 router.use('/mail', mailRoutes); //               email from your own Gmail / Outlook
 router.use('/reports', reportRoutes); //         daily reports (forms, filing by month / department / person)
 router.use('/phone', phoneRoutes); //             Business Phone add-on (calls, wallet, lines, reviews)
+router.use('/approvals', approvalRoutes); //     everything waiting for someone's decision, reminders & escalation
+router.use('/goals', goalRoutes); //             goals & KPIs: yearly targets split into review periods
 
 // Working together
 router.use('/notifications', notificationRoutes); // the bell

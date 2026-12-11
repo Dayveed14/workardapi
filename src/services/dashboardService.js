@@ -1,5 +1,6 @@
 import * as employeeModel from '../models/employeeModel.js';
-import { listFlagged, getRegister } from './attendanceService.js';
+import { getRegister } from './attendanceService.js';
+import { inbox as approvalsInbox } from './approvalService.js';
 import * as attendanceModel from '../models/attendanceModel.js';
 import * as leaveModel from '../models/leaveModel.js';
 import * as customerModel from '../models/customerModel.js';
@@ -18,26 +19,24 @@ export async function getDashboard(auth, scope) {
   const today = toDateString();
   const condition = scopeCondition(scope, auth.employee);
 
-  // Approvals use their own permissions (a person may see the dashboard but not approve)
-  const leaveScope = auth.permissions['leave.approve'];
-  const reviewScope = auth.permissions['attendance.review'];
+  // What's waiting for MY decision (line manager, HR, Finance or owner), never my own
+  const waiting = (await approvalsInbox(auth)).filter((a) => a.canAct);
+  const pendingLeave = waiting.filter((a) => a.kind === 'leave').length;
+  const flaggedForMe = waiting.filter((a) => a.kind === 'clock_in').length;
 
-  const [headcount, attendance, onLeave, byDepartment, recentClockIns, upcomingLeave, pendingLeave] = await Promise.all([
+  const [headcount, attendance, onLeave, byDepartment, recentClockIns, upcomingLeave] = await Promise.all([
     employeeModel.countActive(auth.orgId, condition),
     attendanceModel.todayStats(auth.orgId, today, condition),
     leaveModel.countOnLeave(auth.orgId, today, condition),
     employeeModel.countByDepartment(auth.orgId, condition),
     attendanceModel.recentClockIns(auth.orgId, today, condition),
     leaveModel.upcoming(auth.orgId, today, condition),
-    leaveScope ? leaveModel.countPending(auth.orgId, scopeCondition(leaveScope, auth.employee)) : 0,
   ]);
 
   // Today's register knows each person's working days: day-off people aren't "not clocked in"
   const register = await getRegister(auth, scope, today);
   const expectedToday = Math.max(0, headcount - onLeave - register.summary.offDay);
 
-  // Only flags ready for a decision (explained, or 24 hours passed)   never your own
-  const flaggedForMe = reviewScope ? (await listFlagged(auth)).filter((f) => f.stage === 'ready').length : 0;
 
   return {
     date: today,
@@ -52,7 +51,7 @@ export async function getDashboard(auth, scope) {
       offDay: register.summary.offDay,
       attendanceRate: expectedToday ? Math.round((attendance.present / expectedToday) * 100) : 0,
     },
-    needsAttention: { pendingLeave, flaggedClockIns: flaggedForMe },
+    needsAttention: { pendingLeave, flaggedClockIns: flaggedForMe, approvals: waiting.length },
     byDepartment,
     recentClockIns,
     upcomingLeave,

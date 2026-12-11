@@ -90,6 +90,7 @@ CREATE TABLE IF NOT EXISTS departments (
   id               BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
   organization_id  BIGINT UNSIGNED NOT NULL,
   name             VARCHAR(120) NOT NULL,
+  head_employee_id BIGINT UNSIGNED NULL,            -- head of department (new staff report to them by default)
   created_at       DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   UNIQUE KEY uq_dept_name (organization_id, name),
   CONSTRAINT fk_dept_org FOREIGN KEY (organization_id) REFERENCES organizations(id) ON DELETE CASCADE
@@ -697,10 +698,12 @@ CREATE TABLE IF NOT EXISTS review_settings (
   organization_id  BIGINT UNSIGNED PRIMARY KEY,
   frequency        ENUM('monthly','quarterly') NOT NULL DEFAULT 'monthly',
   self_review      TINYINT(1) NOT NULL DEFAULT 1,   -- employee rates themselves first
+  kpi_weight       TINYINT UNSIGNED NOT NULL DEFAULT 70, -- % of the score from results (KPIs); the rest from behaviours
   CONSTRAINT fk_revset_org FOREIGN KEY (organization_id) REFERENCES organizations(id) ON DELETE CASCADE
 ) ENGINE=InnoDB;
 
--- What staff are rated on, and how much each part counts (weights add up to 100)
+-- Behaviours staff are rated on (1–5), and how much each counts (weights add up to 100).
+-- Behaviours are the smaller part of the score; results against KPI targets are the bigger part.
 CREATE TABLE IF NOT EXISTS review_criteria (
   id               BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
   organization_id  BIGINT UNSIGNED NOT NULL,
@@ -720,9 +723,15 @@ CREATE TABLE IF NOT EXISTS reviews (
   period               VARCHAR(7) NOT NULL,
   period_start         DATE NOT NULL,
   period_end           DATE NOT NULL,
-  status               ENUM('self_review','manager_review','acknowledgement','completed','cancelled') NOT NULL,
+  status               ENUM('self_review','manager_review','hr_signoff','acknowledgement','completed','cancelled') NOT NULL,
   reviewer_user_id     BIGINT UNSIGNED NULL,
-  overall_score        DECIMAL(4,2) NULL,             -- weighted, out of 5
+  overall_score        DECIMAL(4,2) NULL,             -- weighted, out of 5 (results × kpi_weight% + behaviours × the rest)
+  kpi_score            DECIMAL(4,2) NULL,             -- results against targets, out of 5
+  behaviour_score      DECIMAL(4,2) NULL,             -- behaviours, out of 5
+  kpi_weight           TINYINT UNSIGNED NULL,         -- the results share used (copied when submitted)
+  signed_off_by        BIGINT UNSIGNED NULL,          -- HR
+  signed_off_at        DATETIME NULL,
+  signoff_note         VARCHAR(500) NULL,
   self_summary         TEXT NULL,
   manager_summary      TEXT NULL,
   goals                TEXT NULL,                     -- agreed goals for next period
@@ -754,6 +763,76 @@ CREATE TABLE IF NOT EXISTS review_scores (
   manager_rating  TINYINT UNSIGNED NULL,     -- 1–5
   comment         VARCHAR(500) NULL,
   CONSTRAINT fk_score_review FOREIGN KEY (review_id) REFERENCES reviews(id) ON DELETE CASCADE
+) ENGINE=InnoDB;
+
+-- ============================================================
+-- GOALS & KPIs
+--   HR sets each department's KPIs for the year (with a yearly target and a weight).
+--   The yearly target is split evenly into the review periods (monthly or quarterly);
+--   someone who joins mid-year gets a share for the time they're here.
+--   A line manager can give one person their own target; HR approves it.
+--   Reviews rate results against the period's target (70%) and behaviours (30%).
+-- ============================================================
+CREATE TABLE IF NOT EXISTS goal_kpis (
+  id               BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  organization_id  BIGINT UNSIGNED NOT NULL,
+  year             SMALLINT UNSIGNED NOT NULL,
+  department_id    BIGINT UNSIGNED NULL,               -- NULL = everyone in the company
+  name             VARCHAR(120) NOT NULL,
+  description      VARCHAR(255) NULL,
+  unit             VARCHAR(20) NULL,                   -- e.g. ₦, %, customers, tickets
+  direction        ENUM('up','down') NOT NULL DEFAULT 'up',      -- up = higher is better
+  kind             ENUM('total','rate') NOT NULL DEFAULT 'total', -- total = split across the year; rate = the same every period
+  yearly_target    DECIMAL(16,2) NOT NULL,
+  weight           TINYINT UNSIGNED NOT NULL,          -- this KPI's share of the results score
+  sort_order       INT NOT NULL DEFAULT 0,
+  created_by       BIGINT UNSIGNED NULL,
+  created_at       DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  KEY idx_kpi_org_year (organization_id, year, department_id),
+  CONSTRAINT fk_kpi_org FOREIGN KEY (organization_id) REFERENCES organizations(id) ON DELETE CASCADE,
+  CONSTRAINT fk_kpi_dept FOREIGN KEY (department_id) REFERENCES departments(id) ON DELETE CASCADE
+) ENGINE=InnoDB;
+
+-- One person's own yearly target for a KPI (instead of the department's).
+-- The line manager proposes it (proposed_*); HR approves it (it becomes yearly_target).
+CREATE TABLE IF NOT EXISTS employee_targets (
+  id               BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  organization_id  BIGINT UNSIGNED NOT NULL,
+  kpi_id           BIGINT UNSIGNED NOT NULL,
+  employee_id      BIGINT UNSIGNED NOT NULL,
+  yearly_target    DECIMAL(16,2) NULL,                 -- approved (NULL = use the department's)
+  approved_by      BIGINT UNSIGNED NULL,
+  approved_at      DATETIME NULL,
+  proposed_target  DECIMAL(16,2) NULL,                 -- waiting for HR
+  proposed_note    VARCHAR(255) NULL,
+  proposed_by      BIGINT UNSIGNED NULL,
+  proposed_at      DATETIME NULL,
+  UNIQUE KEY uq_target (kpi_id, employee_id),
+  KEY idx_target_emp (employee_id),
+  CONSTRAINT fk_target_org FOREIGN KEY (organization_id) REFERENCES organizations(id) ON DELETE CASCADE,
+  CONSTRAINT fk_target_kpi FOREIGN KEY (kpi_id) REFERENCES goal_kpis(id) ON DELETE CASCADE,
+  CONSTRAINT fk_target_emp FOREIGN KEY (employee_id) REFERENCES employees(id) ON DELETE CASCADE
+) ENGINE=InnoDB;
+
+-- A review's results: each KPI's target for the period, what was achieved and the score
+-- (name, target & weight copied, so changing the KPI later doesn't change old reviews)
+CREATE TABLE IF NOT EXISTS review_kpis (
+  id               BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  review_id        BIGINT UNSIGNED NOT NULL,
+  kpi_id           BIGINT UNSIGNED NULL,
+  name             VARCHAR(120) NOT NULL,
+  unit             VARCHAR(20) NULL,
+  direction        ENUM('up','down') NOT NULL DEFAULT 'up',
+  target           DECIMAL(16,2) NOT NULL,
+  weight           TINYINT UNSIGNED NOT NULL,
+  sort_order       INT NOT NULL DEFAULT 0,
+  self_actual      DECIMAL(16,2) NULL,                 -- what the employee says they achieved
+  actual           DECIMAL(16,2) NULL,                 -- what the line manager confirms
+  achievement      DECIMAL(7,2) NULL,                  -- % of target
+  score            DECIMAL(3,2) NULL,                  -- 1–5 from the achievement
+  comment          VARCHAR(500) NULL,
+  KEY idx_rkpi_review (review_id),
+  CONSTRAINT fk_rkpi_review FOREIGN KEY (review_id) REFERENCES reviews(id) ON DELETE CASCADE
 ) ENGINE=InnoDB;
 
 -- ============================================================
@@ -1099,6 +1178,9 @@ CREATE TABLE IF NOT EXISTS staff_requests (
   decided_by              BIGINT UNSIGNED NULL,
   decided_at              DATETIME NULL,
   decision_note           VARCHAR(500) NULL,
+  endorsed_by             BIGINT UNSIGNED NULL,          -- the line manager who endorsed it (before Finance)
+  endorsed_at             DATETIME NULL,
+  endorse_note            VARCHAR(255) NULL,
   paid_out_by             BIGINT UNSIGNED NULL,
   paid_out_at             DATETIME NULL,
   created_at              DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -1803,4 +1885,39 @@ CREATE TABLE IF NOT EXISTS demo_video_links (
   UNIQUE KEY uq_demo_video_token (token_hash),
   KEY idx_demo_video_request (demo_request_id),
   CONSTRAINT fk_demo_video_request FOREIGN KEY (demo_request_id) REFERENCES demo_requests(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ============================================================
+-- APPROVALS   every decision someone is waiting for, in one place (see approvalService).
+-- Leave, schedule changes, flagged clock-ins, loan endorsement & approval, resignations,
+-- individual targets, review ratings & sign-off. Who must act: a person (usually the line
+-- manager), HR, Finance or the owner. Not acted on in 24h → reminders; 3 days → HR is told
+-- and it moves up the line (a new row, level + 1; the old one becomes "moved").
+-- ============================================================
+CREATE TABLE IF NOT EXISTS approvals (
+  id                   BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  organization_id      BIGINT UNSIGNED NOT NULL,
+  kind                 VARCHAR(30) NOT NULL,          -- leave, schedule, clock_in, loan_endorse, loan_approve, resignation, target, review_rating, review_signoff
+  entity_id            BIGINT UNSIGNED NOT NULL,      -- the leave request, loan, review… it's about
+  subject_employee_id  BIGINT UNSIGNED NULL,          -- whose request it is (never their own approver)
+  requested_by         BIGINT UNSIGNED NULL,          -- user id of who asked (gets the "call them" email)
+  title                VARCHAR(255) NOT NULL,
+  link                 VARCHAR(255) NOT NULL,
+  approver_type        ENUM('person','hr','finance','owner') NOT NULL,
+  approver_employee_id BIGINT UNSIGNED NULL,          -- approver_type = person
+  level                TINYINT UNSIGNED NOT NULL DEFAULT 1,
+  status               ENUM('pending','approved','rejected','cancelled','moved') NOT NULL DEFAULT 'pending',
+  assigned_at          DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  reminded_at          DATETIME NULL,
+  escalated_at         DATETIME NULL,
+  decided_at           DATETIME NULL,
+  decided_by           BIGINT UNSIGNED NULL,
+  note                 VARCHAR(500) NULL,
+  -- "kind:entity" while pending, NULL after: one live approval per thing
+  live_key             VARCHAR(60) NULL,
+  UNIQUE KEY uq_approval_live (organization_id, live_key),
+  KEY idx_approval_pending (status, assigned_at),
+  KEY idx_approval_entity (organization_id, kind, entity_id),
+  KEY idx_approval_person (approver_employee_id, status),
+  CONSTRAINT fk_approval_org FOREIGN KEY (organization_id) REFERENCES organizations(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

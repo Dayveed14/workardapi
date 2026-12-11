@@ -37,6 +37,11 @@ export const nameSchema = z.object({
   name: z.string().trim().min(1, 'Name is required').max(120),
 });
 
+export const departmentSchema = z.object({
+  name: z.string().trim().min(1, 'Name is required').max(120),
+  headEmployeeId: optionalId, // head of department
+});
+
 export const teamSchema = z.object({
   name: z.string().trim().min(1, 'Team name is required').max(120),
   departmentId: optionalId,

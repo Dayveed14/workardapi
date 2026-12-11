@@ -19,14 +19,14 @@ export async function ensureDefaults(orgId, db = pool) {
 
 export async function getSettings(orgId, db = pool) {
   const [rows] = await db.query('SELECT * FROM review_settings WHERE organization_id = ?', [orgId]);
-  return rows[0] || { organization_id: orgId, frequency: 'monthly', self_review: 1 };
+  return rows[0] || { organization_id: orgId, frequency: 'monthly', self_review: 1, kpi_weight: 70 };
 }
 
-export async function updateSettings(orgId, { frequency, selfReview }, db = pool) {
+export async function updateSettings(orgId, { frequency, selfReview, kpiWeight = 70 }, db = pool) {
   await db.query(
-    `INSERT INTO review_settings (organization_id, frequency, self_review) VALUES (?, ?, ?)
-     ON DUPLICATE KEY UPDATE frequency = VALUES(frequency), self_review = VALUES(self_review)`,
-    [orgId, frequency, selfReview ? 1 : 0]
+    `INSERT INTO review_settings (organization_id, frequency, self_review, kpi_weight) VALUES (?, ?, ?, ?)
+     ON DUPLICATE KEY UPDATE frequency = VALUES(frequency), self_review = VALUES(self_review), kpi_weight = VALUES(kpi_weight)`,
+    [orgId, frequency, selfReview ? 1 : 0, kpiWeight]
   );
 }
 
@@ -123,7 +123,7 @@ export async function list(orgId, visible, { period, status, employeeId }, db = 
     where.push('r.period = ?');
     params.push(period);
   }
-  if (status === 'open') where.push("r.status IN ('self_review','manager_review','acknowledgement')");
+  if (status === 'open') where.push("r.status IN ('self_review','manager_review','hr_signoff','acknowledgement')");
   else if (status) {
     where.push('r.status = ?');
     params.push(status);

@@ -12,6 +12,7 @@ export const reviewSettingsSchema = z
   .object({
     frequency: z.enum(['monthly', 'quarterly']),
     selfReview: z.boolean(),
+    kpiWeight: z.coerce.number().int().min(0, '0 to 100').max(100, '0 to 100').default(70), // % of the score from results
     criteria: z
       .array(
         z.object({
@@ -34,7 +35,7 @@ export const listReviewsSchema = z.object({
   period: z.preprocess((v) => (v === '' ? undefined : v), period.optional()),
   status: z.preprocess(
     (v) => (v === '' ? undefined : v),
-    z.enum(['open', 'self_review', 'manager_review', 'acknowledgement', 'completed', 'cancelled']).optional()
+    z.enum(['open', 'self_review', 'manager_review', 'hr_signoff', 'acknowledgement', 'completed', 'cancelled']).optional()
   ),
   employeeId: optionalId,
 });
@@ -47,8 +48,11 @@ export const startReviewsSchema = z.object({
 });
 
 // Saving part of a review. `submit: false` = save as draft, `submit: true` = hand it on.
+const result = z.preprocess((v) => (v === '' ? null : v), z.coerce.number().min(0, 'Enter a number').max(99_999_999_999_999).nullable().optional());
+
 export const selfReviewSchema = z.object({
   scores: z.array(z.object({ id: z.coerce.number().int().positive(), rating: rating.nullable().optional() })),
+  kpis: z.array(z.object({ id: z.coerce.number().int().positive(), actual: result })).default([]), // what they achieved
   summary: optionalText(5000),
   submit: z.boolean().default(false),
 });
@@ -61,9 +65,18 @@ export const managerReviewSchema = z.object({
       comment: optionalText(500),
     })
   ),
+  kpis: z
+    .array(z.object({ id: z.coerce.number().int().positive(), actual: result, comment: optionalText(500) }))
+    .default([]), // confirmed results against each target
   summary: optionalText(5000),
   goals: optionalText(5000),
   submit: z.boolean().default(false),
+});
+
+// HR signs it off, or sends it back to the line manager (with a note)
+export const signOffSchema = z.object({
+  decision: z.enum(['approved', 'rejected']),
+  note: optionalText(500),
 });
 
 export const deleteReviewSchema = z.object({ reason: optionalText(500) });

@@ -6,7 +6,7 @@ import * as attendanceController from '../controllers/attendanceController.js';
 import {
   organizationSchema,
   branchSchema,
-  nameSchema,
+  nameSchema, departmentSchema,
   teamSchema,
   leaveTypeSchema,
   holidaySchema,
@@ -32,8 +32,8 @@ router.post('/branches', manage, validate(branchSchema), orgController.createBra
 router.put('/branches/:id', manage, validate(branchSchema), orgController.updateBranch);
 router.delete('/branches/:id', manage, orgController.deleteBranch);
 
-router.post('/departments', manage, validate(nameSchema), orgController.createDepartment);
-router.put('/departments/:id', manage, validate(nameSchema), orgController.updateDepartment);
+router.post('/departments', manage, validate(departmentSchema), orgController.createDepartment);
+router.put('/departments/:id', manage, validate(departmentSchema), orgController.updateDepartment);
 router.delete('/departments/:id', manage, orgController.deleteDepartment);
 
 router.post('/teams', manage, validate(teamSchema), orgController.createTeam);

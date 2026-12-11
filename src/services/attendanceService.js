@@ -12,7 +12,8 @@ import * as leaveModel from '../models/leaveModel.js';
 import * as holidayModel from '../models/holidayModel.js';
 import { monthAdherence, previousMonth } from '../utils/adherence.js';
 import * as explanationModel from '../models/explanationModel.js';
-import { reviewersFor, emailEach, notify, notifyEmployees } from './notificationService.js';
+import { emailEach, notifyEmployees } from './notificationService.js';
+import * as approvalService from './approvalService.js';
 import { flagForEmployeeEmail, flagForManagerEmail, flagDecisionEmail } from './emailService.js';
 import { env } from '../config/env.js';
 import AppError from '../utils/AppError.js';
@@ -110,7 +111,7 @@ export async function saveOrganizationSchedule(auth, input) {
 // ---------- My work schedule (needs approval) ----------
 // A staff member can set their own working days and hours, but it only takes effect once
 // someone who approves attendance for them agrees: their team supervisor, HR or the owner
-// (whoever has "attendance.review" covering them). Until then their current schedule stays.
+// (their line manager, via approvalService). Until then their current schedule stays.
 // The owner has nobody above them, so the owner's own change applies straight away.
 export async function getMySchedule(auth) {
   const me = requireEmployee(auth);
@@ -143,9 +144,8 @@ export async function saveMySchedule(auth, input) {
   const schedule = input?.useOrganizationDefault ? null : validateSchedule(input);
   const note = typeof input?.note === 'string' ? input.note.trim().slice(0, 255) : '';
 
-  const approvers = auth.role?.isOwner ? [] : await reviewersFor(auth.orgId, me.id, 'attendance.review');
-  // Nobody above them (the owner, or a company with no one set up to approve) → applies now
-  if (!approvers.length) {
+  // Owners report to nobody → applies now
+  if (auth.role?.isOwner) {
     await attendanceScheduleModel.setEmployee(auth.orgId, me.id, schedule);
     await auditModel.log({ orgId: auth.orgId, userId: auth.userId, action: 'attendance.schedule.changed', entityType: 'employee', entityId: me.id, details: describeSchedule(schedule) });
     return { ...(await getMySchedule(auth)), applied: true, message: 'Work schedule saved' };
@@ -153,12 +153,14 @@ export async function saveMySchedule(auth, input) {
 
   const id = await attendanceScheduleModel.createRequest(auth.orgId, me.id, schedule, note);
   await auditModel.log({ orgId: auth.orgId, userId: auth.userId, action: 'attendance.schedule.requested', entityType: 'employee', entityId: me.id, details: describeSchedule(schedule) });
-  await notify(auth.orgId, approvers.map((a) => a.userId), {
-    type: 'attendance.schedule.requested',
-    title: `${auth.userName} asked to change their work schedule`,
-    body: `${schedule ? describeSchedule(schedule) : 'Back to the company schedule'}${note ? ` · ${note}` : ''}`,
-    link: '/attendance?tab=schedules',
-    actorUserId: auth.userId,
+  // Their line manager decides; HR is told once it's approved
+  await approvalService.open(auth.orgId, {
+    kind: 'schedule',
+    entityId: id,
+    subjectEmployeeId: me.id,
+    requestedBy: auth.userId,
+    title: `${auth.userName}: new work schedule (${schedule ? describeSchedule(schedule) : 'back to the company schedule'})${note ? ` · ${note}` : ''}`,
+    link: '/approvals',
   });
   return { ...(await getMySchedule(auth)), applied: false, requestId: id, message: 'Sent for approval. Your current schedule stays until it is approved.' };
 }
@@ -169,13 +171,19 @@ export async function cancelMyScheduleRequest(auth) {
   const pending = await attendanceScheduleModel.pendingFor(auth.orgId, me.id);
   if (!pending) throw new AppError(404, 'You have no schedule change waiting for approval');
   await attendanceScheduleModel.setRequestStatus(auth.orgId, pending.id, { status: 'cancelled' });
+  await approvalService.cancel(auth.orgId, 'schedule', pending.id);
   return getMySchedule(auth);
 }
 
 // ---------- Approvers ----------
 export async function listScheduleRequests(auth, scope, { status = 'pending' } = {}) {
+  // Everyone sees the ones waiting for them; attendance.view also sees the rest in their scope
+  const waiting = (await approvalService.inbox(auth)).filter((a) => a.kind === 'schedule' && a.canAct).map((a) => a.entityId);
+  const visible = scope
+    ? scopeCondition(scope, auth.employee)
+    : { sql: waiting.length ? 'r.id IN (?)' : '1 = 0', params: waiting.length ? [waiting] : [] };
   const [rows, organization] = await Promise.all([
-    attendanceScheduleModel.listRequests(auth.orgId, scopeCondition(scope, auth.employee), { status }),
+    attendanceScheduleModel.listRequests(auth.orgId, visible, { status }),
     attendanceScheduleModel.getOrganization(auth.orgId),
   ]);
   // Show what they work now next to what they asked for
@@ -185,7 +193,7 @@ export async function listScheduleRequests(auth, scope, { status = 'pending' } =
     .filter((r) => r.employee_id !== auth.employee?.id) // never your own
     .map((r) => {
       const i = rows.indexOf(r);
-      return { ...r, current: current[i] || company, currentIsCompany: !current[i], requestedIsCompany: r.schedule === null, requested: r.schedule || company };
+      return { ...r, can_decide: waiting.includes(r.id), current: current[i] || company, currentIsCompany: !current[i], requestedIsCompany: r.schedule === null, requested: r.schedule || company };
     });
 }
 
@@ -193,11 +201,12 @@ export async function reviewScheduleRequest(auth, id, { decision, note }) {
   const request = await attendanceScheduleModel.findRequest(auth.orgId, id);
   if (!request) throw new AppError(404, 'Schedule request not found');
   if (auth.employee && auth.employee.id === request.employee_id) throw new AppError(403, 'You cannot approve your own schedule');
-  await getEmployeeOrFail(auth, 'attendance.review', request.employee_id);
+  await approvalService.assertCanAct(auth, 'schedule', id);
 
   await withTransaction(async (db) => {
     const locked = await attendanceScheduleModel.lockRequest(auth.orgId, id, db);
     if (!locked || locked.status !== 'pending') throw new AppError(409, 'This request has already been dealt with');
+    if (!(await approvalService.close(auth, 'schedule', id, decision, note || null, db))) throw new AppError(409, 'This request has already been dealt with');
     await attendanceScheduleModel.setRequestStatus(auth.orgId, id, { status: decision, reviewedBy: auth.userId, note: note || null }, db);
     // Approved → it becomes their schedule from now on
     if (decision === 'approved') await attendanceScheduleModel.setEmployee(auth.orgId, request.employee_id, request.schedule, db);
@@ -211,6 +220,16 @@ export async function reviewScheduleRequest(auth, id, { decision, note }) {
     entityId: request.employee_id,
     details: `${request.first_name} ${request.last_name}: ${describeSchedule(request.schedule)}`,
   });
+  if (decision === 'approved') {
+    await approvalService.tellHr(auth.orgId, {
+      type: 'attendance.schedule.recorded',
+      title: `New work schedule for ${request.first_name} ${request.last_name}: ${describeSchedule(request.schedule)}`,
+      body: `Approved by ${auth.userName}. It’s on their profile and attendance from now on.`,
+      link: '/attendance?tab=schedules',
+      actorUserId: auth.userId,
+      exceptEmployeeId: request.employee_id,
+    });
+  }
   await notifyEmployees(auth.orgId, [request.employee_id], {
     type: `attendance.schedule.${decision}`,
     title: decision === 'approved' ? 'Your new work schedule was approved' : 'Your work schedule change was not approved',
@@ -511,15 +530,19 @@ async function notifyEmployeeOfFlag(orgId, employeeId, reason, clockInAt) {
   });
 }
 
+// The flagged clock-in now needs a decision: the line manager (approvalService), with the
+// employee's side of it by email
 async function notifyReviewers(orgId, record, response, explanation) {
-  const reviewers = await reviewersFor(orgId, record.employee_id, 'attendance.review');
   const employeeName = `${record.first_name} ${record.last_name}`;
-  await notify(orgId, reviewers.map((r) => r.userId), {
-    type: 'attendance.to_review',
-    title: `Flagged clock-in to review: ${employeeName}`,
-    body: response === 'no_response' ? 'No response within 24 hours' : `${response === 'dispute' ? 'Disputes it' : 'Accepts it'}: ${explanation}`,
-    link: '/attendance?tab=flagged',
+  const approval = await approvalService.open(orgId, {
+    kind: 'clock_in',
+    entityId: record.id,
+    subjectEmployeeId: record.employee_id,
+    requestedBy: null,
+    title: `Flagged clock-in: ${employeeName}, ${String(record.work_date).slice(0, 10)} (${response === 'no_response' ? 'no response' : response === 'dispute' ? 'disputes it' : 'accepts it'})`,
+    link: '/approvals',
   });
+  const reviewers = await approvalService.approverPeople(orgId, approval);
   await emailEach(reviewers, (r) =>
     flagForManagerEmail({
       managerName: r.name.split(' ')[0],
@@ -528,19 +551,21 @@ async function notifyReviewers(orgId, record, response, explanation) {
       reason: record.flag_reason,
       response,
       explanation,
-      link: `${env.clientUrls[0]}/attendance?tab=flagged`,
+      link: `${env.clientUrls[0]}/approvals`,
     })
   );
 }
 
 // The flagged clock-ins the viewer may decide on   never their own
 export async function listFlagged(auth) {
-  const scope = auth.permissions['attendance.review'];
-  const condition = scopeCondition(scope, auth.employee);
+  // Everyone sees the ones waiting for them; attendance.view also sees the rest in scope
+  const waiting = (await approvalService.inbox(auth)).filter((a) => a.kind === 'clock_in' && a.canAct).map((a) => a.entityId);
+  const scope = auth.permissions['attendance.view'];
+  const condition = scope ? scopeCondition(scope, auth.employee) : { sql: waiting.length ? 'a.id IN (?)' : '1 = 0', params: waiting.length ? [waiting] : [] };
   const notMe = { sql: `(${condition.sql}) AND e.id <> ?`, params: [...condition.params, auth.employee?.id ?? -1] };
   const now = new Date();
   const rows = await attendanceModel.listFlaggedPending(auth.orgId, notMe);
-  return rows.map((r) => ({ ...r, stage: flagStage(r, now), explain_deadline: deadlineOf(r) }));
+  return rows.map((r) => ({ ...r, can_decide: waiting.includes(r.id), stage: flagStage(r, now), explain_deadline: deadlineOf(r) }));
 }
 
 // The employee's side: accept or dispute a flagged clock-in, or give a reason for being late
@@ -601,11 +626,13 @@ export async function reviewFlagged(auth, attendanceId, { decision, note }) {
   if (record.review_status !== 'pending') throw new AppError(409, 'This clock-in has already been reviewed');
   if (auth.employee && auth.employee.id === record.employee_id) throw new AppError(403, 'You cannot review your own clock-in');
 
-  const employee = await getEmployeeOrFail(auth, 'attendance.review', record.employee_id);
+  const employee = await employeeModel.findById(auth.orgId, record.employee_id);
   const explanation = await explanationModel.find(record.id);
   if (flagStage({ ...record, explanation_response: explanation?.response }) === 'waiting') {
     throw new AppError(409, `${employee.first_name} has until ${formatDeadline(deadlineOf(record))} to explain first`);
   }
+  await approvalService.assertCanAct(auth, 'clock_in', record.id);
+  if (!(await approvalService.close(auth, 'clock_in', record.id, decision, note || null))) throw new AppError(409, 'This clock-in has already been reviewed');
 
   await attendanceModel.setReview(record.id, {
     status: decision,
@@ -631,5 +658,19 @@ export async function reviewFlagged(auth, attendanceId, { decision, note }) {
     link: '/attendance',
     actorUserId: auth.userId,
   });
+  if (decision === 'approved') {
+    await approvalService.tellHr(auth.orgId, {
+      type: 'attendance.flag.recorded',
+      title: `Clock-in accepted for ${employee.first_name} ${employee.last_name} on ${String(record.work_date).slice(0, 10)}`,
+      body: `Accepted by ${auth.userName}${note ? `: ${note}` : ''}. Counts as present.`,
+      link: '/attendance',
+      actorUserId: auth.userId,
+      exceptEmployeeId: employee.id,
+    });
+  }
   return attendanceModel.findById(auth.orgId, attendanceId);
 }
+
+// Decided from the Approvals inbox
+approvalService.register('schedule', (auth, id, decision) => reviewScheduleRequest(auth, id, decision));
+approvalService.register('clock_in', (auth, id, decision) => reviewFlagged(auth, id, decision));

@@ -24,6 +24,9 @@ router.use(requireAuth);
 router.get('/', requirePermission('employees.view'), validate(listEmployeesSchema, 'query'), employeeController.list);
 router.post('/', requirePermission('employees.create'), validate(createEmployeeSchema), employeeController.create);
 
+// The organogram: everyone can see who reports to whom
+router.get('/chart', employeeController.chart);
+
 // For these, the service decides: your own record is always allowed, others need the permission + scope
 router.get('/:id', employeeController.getOne);
 router.patch('/:id', requirePermission('employees.edit'), validate(updateEmployeeSchema), employeeController.update);

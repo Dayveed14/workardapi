@@ -13,6 +13,11 @@
 //   7. the owner's own flagged clock-ins are approved (nobody is above them to review)
 //   8. staff loans & advances paid out before Finance recorded them (and their payroll
 //      repayments) are added to Finance, once
+//   9. approvals by line manager (Dec 2026): the old "approve leave", "review attendance" and
+//      "approve requests" permissions are retired from every role. A role that approved leave
+//      company-wide becomes the HR desk (people.hr); one that approved requests company-wide
+//      becomes Finance (loans.approve). The owner goes into a "Management" department they head
+//      if they have no department. Anything waiting with no approver yet gets one.
 // Safe to run as many times as you like.
 // ============================================================
 import 'dotenv/config';
@@ -22,11 +27,25 @@ import { ensureDefaults as ensureOnboardingDefaults } from '../src/models/onboar
 import { backfill as backfillStages } from '../src/models/salesModel.js';
 import { ensureLegacy } from '../src/models/subscriptionModel.js';
 import { recordAutomatic } from '../src/services/financeService.js';
+import { openMissing } from '../src/services/approvalService.js';
 import { DEFAULT_ROLES, PERMISSION_KEYS, DEFAULT_FINANCE_CATEGORIES } from '../src/config/permissions.js';
 
 const [orgs] = await pool.query('SELECT id, name FROM organizations');
 
+const RETIRED = ['leave.approve', 'attendance.review', 'requests.approve'];
+
 for (const org of orgs) {
+  // 9a. Retired permissions (every role, custom ones too), before the defaults are merged
+  const [allRoles] = await pool.query('SELECT id, permissions FROM roles WHERE organization_id = ?', [org.id]);
+  for (const role of allRoles) {
+    const p = JSON.parse(role.permissions || '{}');
+    if (!RETIRED.some((k) => k in p)) continue;
+    if (p['leave.approve'] === 'all' && !p['people.hr']) p['people.hr'] = 'all';
+    if (p['requests.approve'] === 'all' && !p['loans.approve']) p['loans.approve'] = 'all';
+    for (const k of RETIRED) delete p[k];
+    await pool.query('UPDATE roles SET permissions = ? WHERE id = ?', [JSON.stringify(p), role.id]);
+  }
+
   const [roles] = await pool.query('SELECT * FROM roles WHERE organization_id = ? AND is_system = 1', [org.id]);
   let updated = 0;
 
@@ -115,7 +134,27 @@ for (const org of orgs) {
     });
   }
 
+  // 9b. The owner is in a department (Management, which they head)
+  const [[owner]] = await pool.query(
+    `SELECT e.id FROM employees e
+       JOIN memberships m ON m.user_id = e.user_id AND m.organization_id = e.organization_id AND m.status = 'active'
+       JOIN roles r ON r.id = m.role_id AND r.is_owner = 1
+      WHERE e.organization_id = ? AND e.status = 'active' AND e.department_id IS NULL LIMIT 1`,
+    [org.id]
+  );
+  if (owner) {
+    await pool.query('INSERT IGNORE INTO departments (organization_id, name, head_employee_id) VALUES (?, ?, ?)', [org.id, 'Management', owner.id]);
+    const [[dept]] = await pool.query('SELECT id FROM departments WHERE organization_id = ? AND name = ?', [org.id, 'Management']);
+    await pool.query('UPDATE departments SET head_employee_id = COALESCE(head_employee_id, ?) WHERE id = ?', [owner.id, dept.id]);
+    await pool.query('UPDATE employees SET department_id = ? WHERE id = ?', [dept.id, owner.id]);
+  }
+
   console.log(`✔ ${org.name}: ${updated} role(s) updated, invoice/finance/review/onboarding defaults ready${ownerFlags.affectedRows ? ` · ${ownerFlags.affectedRows} owner flag(s) approved` : ''}${legacy ? ' · kept full access (created before plans)' : ''}`);
 }
+
+// 9c. Anything waiting (leave, schedule changes, loans, resignations, flagged clock-ins) with
+//     no approver yet gets one (their line manager / HR / Finance / owner)
+const opened = await openMissing();
+if (opened) console.log(`✔ ${opened} waiting request(s) given an approver`);
 
 await pool.end();

@@ -60,3 +60,6 @@ export const remove = asyncHandler(async (req, res) => {
 export const cancel = asyncHandler(async (req, res) => {
   res.json(await reviewService.cancelReview(req.auth, req.params.id));
 });
+
+// POST /api/reviews/:id/signoff   HR signs it off or sends it back
+export const signOff = asyncHandler(async (req, res) => res.json(await reviewService.signOff(req.auth, req.params.id, req.body)));
