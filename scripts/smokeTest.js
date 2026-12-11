@@ -899,6 +899,13 @@ try {
   check('only the payroll team marks it paid out', r.status === 403);
   r = await hr('POST', `/requests/${loanId}/paid-out`);
   check('payroll marks the loan paid out', r.status === 200 && r.data.status === 'paid_out', r.data);
+  const [[loanOut]] = await pool.query(
+    `SELECT e.*, c.name AS category FROM finance_entries e JOIN finance_categories c ON c.id = e.category_id WHERE e.organization_id = ? AND e.request_id = ?`,
+    [orgId, `staffreq-${loanId}-payout`]
+  );
+  check('…and it shows in Finance as money out (“Staff loans & advances”, to Chidi)', loanOut?.type === 'expense' && loanOut.category === 'Staff loans & advances' && Number(loanOut.amount_kobo) === Number(r.data.amount_kobo) && /Chidi/.test(loanOut.party), loanOut);
+  r = await fin('DELETE', `/finance/entries/${loanOut?.id}`);
+  check('…which can’t be deleted by hand (it would make profit wrong)', r.status === 400, r.data);
 
   r = await staff('POST', '/requests', { type: 'advance', amount: 100_000, reason: 'School fees this week' });
   check('salary advance of ₦100,000 (no interest)', r.status === 201 && r.data.total_repayable_kobo === 10_000_000 && r.data.months === 1, r.data);
@@ -922,6 +929,13 @@ try {
   check('the advance is fully repaid', r.data.status === 'repaid' && r.data.balance_kobo === 0, r.data);
   const { recordRepaymentsForRun } = await import('../src/services/staffRequestService.js');
   check('a payroll’s repayments are never counted twice', (await recordRepaymentsForRun(orgId, loanRun)) === 0);
+  const [repaidIn] = await pool.query(
+    `SELECT e.*, c.name AS category FROM finance_entries e JOIN finance_categories c ON c.id = e.category_id WHERE e.organization_id = ? AND e.request_id = ?`,
+    [orgId, `payroll-${loanRun}-repayments`]
+  );
+  check('the ₦205,000 repaid on payroll comes back into Finance as income, once', repaidIn.length === 1 && repaidIn[0].type === 'income' && repaidIn[0].category === 'Staff loan repayments' && Number(repaidIn[0].amount_kobo) === 20_500_000, repaidIn);
+  const [[advanceOut]] = await pool.query('SELECT amount_kobo FROM finance_entries WHERE organization_id = ? AND request_id = ?', [orgId, `staffreq-${advanceId}-payout`]);
+  check('the salary advance paid out is in Finance too (₦100,000)', Number(advanceOut?.amount_kobo) === 10_000_000, advanceOut);
   r = await staff('GET', '/requests/limits');
   check('open loans count towards the limit (₦3.6m − ₦1.2m)', r.data.loan.maxKobo === 240_000_000 && r.data.advance.maxKobo === 30_000_000, r.data);
   r = await staff('POST', '/requests', { type: 'advance', amount: 20_000, reason: 'Transport' });
@@ -1613,6 +1627,30 @@ try {
   const [[reportRows]] = await pool.query('SELECT COUNT(*) AS n FROM report_submissions WHERE form_id = ? AND employee_id = ?', [salesForm, staffId]);
   check('staff sends today’s report (5 clicks at once = one report)', sends.every((x) => x.status === 201) && Number(reportRows.n) === 1, { s: sends.map((x) => x.status), n: reportRows.n });
   const staffReport = sends[0].data.id;
+  // A question that links Workard tasks
+  r = await sup('POST', '/tasks', { title: 'Restock Wuse branch shelves', assigneeIds: [staffId], dueDate: todayISO });
+  const myTaskId = r.data.id;
+  r = await owner('POST', '/tasks', { title: 'Board pack for January', assigneeIds: [supId], dueDate: todayISO });
+  const notMyTaskId = r.data.id;
+  r = await owner('POST', '/reports/forms', { title: 'Task check-in', fields: [{ id: 'tasks', label: 'Tasks you worked on', type: 'tasks', required: true }, { id: 'notes', label: 'Anything else', type: 'long' }] });
+  const taskForm = r.data.id;
+  check('a report form can ask “Tasks you worked on” (linked to Workard tasks)', r.status === 201 && r.data.fields[0].type === 'tasks', r.data);
+  r = await staff('GET', '/reports/my-tasks');
+  check('Chidi’s picker lists his own tasks, not other people’s', r.data.some((t) => t.id === myTaskId) && !r.data.some((t) => t.id === notMyTaskId), r.data.map((t) => t.title));
+  r = await staff('POST', `/reports/forms/${taskForm}/submit`, { answers: { tasks: [notMyTaskId] } });
+  check('…he can’t link someone else’s task', r.status === 422 && r.data.errors?.tasks, r.data);
+  r = await staff('POST', `/reports/forms/${taskForm}/submit`, { answers: {} });
+  check('…and a required task question must be answered', r.status === 422 && r.data.errors?.tasks, r.data);
+  r = await staff('POST', `/reports/forms/${taskForm}/submit`, { answers: { tasks: [myTaskId, myTaskId], notes: 'Shelves half done' } });
+  check('he links his task: saved with its title and status', r.status === 201 && r.data.answers.tasks.length === 1 && r.data.answers.tasks[0].title === 'Restock Wuse branch shelves' && r.data.answers.tasks[0].status === 'todo', r.data.answers);
+  const taskReport = r.data.id;
+  await sup('PATCH', `/tasks/${myTaskId}`, { title: 'Restock shelves (renamed)' });
+  r = await sup('GET', `/reports/${taskReport}`);
+  check('…his supervisor reads it; the task shows as it was when he sent it', r.status === 200 && r.data.answers.tasks[0].title === 'Restock Wuse branch shelves', r.data.answers);
+  r = await owner('GET', `/reports/archive?month=${thisMonth}&q=${encodeURIComponent('Restock Wuse')}`);
+  check('…and reports can be searched by linked task', r.data.total === 1, r.data.total);
+  r = await owner('GET', `/reports/export?month=${thisMonth}&formId=${taskForm}`);
+  check('…the spreadsheet lists the task', (r.text || '').includes('Restock Wuse branch shelves'), (r.text || '').slice(0, 200));
   r = await staff('POST', `/reports/forms/${salesForm}/submit`, { answers: { done: 'Visited Wuse market, closed 3 orders', visits: 5, target: true } });
   check('sending again the same day updates it', r.status === 201 && r.data.id === staffReport && r.data.answers.visits === 5 && r.data.answers.mood === undefined, r.data);
   r = await staff('POST', `/reports/forms/${salesForm}/submit`, { date: dayBefore(1), answers: { done: 'Catching up on yesterday', visits: 2 } });
@@ -1639,7 +1677,7 @@ try {
   r = await owner('GET', `/reports/archive?month=${thisMonth}`);
   const ownerFolders = r.data.departments || [];
   const chidiFolder = ownerFolders.flatMap((d) => d.people.map((p) => ({ ...p, dept: d.name }))).find((p) => p.id === staffId);
-  check('the folders: month → department → person → each day’s report', chidiFolder && chidiFolder.reports.length === 2 && chidiFolder.dept === 'Sales', chidiFolder);
+  check('the folders: month → department → person → each day’s report', chidiFolder && chidiFolder.reports.filter((x) => x.formId === salesForm).length === 2 && chidiFolder.dept === 'Sales', chidiFolder);
   check('…and people who owed reports but sent none show what they missed', ownerFolders.some((d) => d.people.some((p) => p.id !== staffId && p.missed > 0)), ownerFolders.map((d) => d.people.map((p) => [p.name, p.reports.length, p.missed])));
   r = await sup('GET', `/reports/archive?month=${thisMonth}`);
   const supPeople = (r.data.departments || []).flatMap((d) => d.people.map((p) => p.id));
@@ -1681,6 +1719,12 @@ try {
   check('…and can’t be sent any more', r.status === 409, r.data);
   r = await small('GET', '/reports/forms');
   check('Starter plan: daily reports need Business or Enterprise', r.status === 403 && r.data.code === 'PLAN_UPGRADE_REQUIRED', r.data);
+
+  console.log('\nEmail greeting matches the time it’s sent');
+  const { greeting, taskDigestEmail } = await import('../src/services/emailService.js');
+  check('8am “Good morning”, 3pm “Good afternoon”, 7pm “Good evening”', greeting(new Date('2026-12-11T08:00:00')) === 'Good morning' && greeting(new Date('2026-12-11T15:00:00')) === 'Good afternoon' && greeting(new Date('2026-12-11T19:00:00')) === 'Good evening');
+  const lateDigest = taskDigestEmail({ firstName: 'Ada', businessName: 'Bello Foods', dueToday: [{ title: 'Count stock' }], overdue: [], link: 'x', now: new Date('2026-12-11T15:30:00') });
+  check('…a task email that goes out at 3:30pm says “Good afternoon Ada”', lateDigest.html.includes('Good afternoon Ada') && !lateDigest.html.includes('Good morning'));
 
   console.log('\nOverdue tasks: a reminder from a manager');
   r = await sup('POST', '/tasks', { title: 'Send the Wuse stock count', assigneeIds: [staffId], dueDate: todayISO });
@@ -2546,6 +2590,8 @@ try {
   check('mark a request contacted, with a note', r.data.status === 'contacted' && r.data.note === 'Called — demo Tuesday');
   const demoAsker = `kemi${stamp}@test.ng`;
   check('…and the person who asked gets a confirmation email', /got your Workard demo request/.test(lastEmail(demoAsker)?.subject || ''), lastEmail(demoAsker));
+  const settingModelT = await import('../src/models/settingModel.js');
+  await settingModelT.remove('demoVideo'); // start with no video set (the local database keeps it between runs)
   r = await admin('POST', `/admin/demos/${demo.id}/email`, { subject: 'Your Workard demo', body: 'Hi {name}, here it is.', includeVideo: true });
   check('a video can’t be sent before it’s set', r.status === 422, r.data);
   r = await admin('PUT', '/admin/demo-video', { url: 'http://example.com/demo.mp4' });

@@ -102,7 +102,9 @@ export async function runDailyJobs(now = new Date()) {
 
   const weekday = now.getDay();
   const isWorkingDay = weekday !== 0 && weekday !== 6;
-  if (isWorkingDay && now.getHours() >= 7 && (await claimToday('task_digest', today))) {
+  // The task email goes out from 7am; if the server only wakes after 6pm, skip it (the
+  // next working day's covers it) rather than send "today's tasks" at night
+  if (isWorkingDay && now.getHours() >= 7 && now.getHours() < 18 && (await claimToday('task_digest', today))) {
     result.digestsSent = await sendTaskDigests(today);
   }
   return result;

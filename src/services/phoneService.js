@@ -117,7 +117,7 @@ export async function overview(auth) {
     canManage: canManage(auth),
     isOwner: isOwner(auth),
     lowCredit, // staff learn calls are paused, never the balance
-    pricing: publicPricing(),
+    pricing: isOwner(auth) ? publicPricing() : null, // prices are the owners' business
     activeLines: lines,
   };
   if (canManage(auth)) {
@@ -391,7 +391,7 @@ export async function listLines(auth) {
       .filter((p) => p.status === 'active' && !withLine.has(p.id))
       .map((p) => ({ id: p.id, name: `${p.first_name} ${p.last_name}`, department: p.department_name })),
     included: phonePricing.includedLines,
-    extraLineFee: phonePricing.extraLineFee,
+    extraLineFee: isOwner(auth) ? phonePricing.extraLineFee : null, // only owners see prices
   };
 }
 

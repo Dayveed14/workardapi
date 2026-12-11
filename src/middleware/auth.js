@@ -96,10 +96,13 @@ export function requireAnyPermission(...keys) {
 export function requireFeature(feature) {
   return (req, res, next) => {
     if (req.auth?.subscription?.features.includes(feature)) return next();
+    // Only owners hear about plans; everyone else is told it isn't switched on
     return res.status(403).json({
       code: 'PLAN_UPGRADE_REQUIRED',
       feature,
-      message: 'Your plan does not include this. Upgrade in Settings → Plan & billing.',
+      message: req.auth?.role?.isOwner
+        ? 'Your plan does not include this. Upgrade in Settings → Plan & billing.'
+        : 'This isn’t switched on for your company. Please ask an owner if you need it.',
     });
   };
 }

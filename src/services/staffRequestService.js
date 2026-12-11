@@ -1,4 +1,6 @@
 import * as requestModel from '../models/staffRequestModel.js';
+import { toDateString } from '../utils/dates.js';
+import { recordAutomatic } from './financeService.js';
 import * as employeeModel from '../models/employeeModel.js';
 import * as employeePayModel from '../models/employeePayModel.js';
 import * as payrollRunModel from '../models/payrollRunModel.js';
@@ -226,6 +228,18 @@ export async function markPaidOut(auth, id) {
     await requestModel.setStatus(auth.orgId, id, { status: 'paid_out', paid_out_by: auth.userId, paid_out_at: new Date() }, db);
   });
   await auditModel.log({ orgId: auth.orgId, userId: auth.userId, action: 'request.paid_out', entityType: 'employee', entityId: request.employee_id, details: `${TYPE_NAMES[request.type]} ${formatNaira(request.amount_kobo)}` });
+  // Finance: the money left the business (it comes back as repayments on payroll)
+  await recordAutomatic(auth.orgId, {
+    type: 'expense',
+    categoryName: 'Staff loans & advances',
+    amountKobo: Number(request.amount_kobo),
+    entryDate: toDateString(),
+    description: `${TYPE_NAMES[request.type][0].toUpperCase()}${TYPE_NAMES[request.type].slice(1)} paid to ${request.first_name} ${request.last_name}`,
+    party: `${request.first_name} ${request.last_name}`,
+    reference: `${request.type === 'loan' ? 'LOAN' : 'ADVANCE'}-${request.id}`,
+    requestId: `staffreq-${request.id}-payout`,
+    recordedBy: auth.userId,
+  });
   await notifyEmployees(auth.orgId, [request.employee_id], {
     type: 'request.paid_out',
     title: `Your ${TYPE_NAMES[request.type]} of ${formatNaira(request.amount_kobo)} has been paid`,
@@ -258,14 +272,32 @@ export async function repaymentLines(orgId, db) {
 }
 
 // A payroll was paid → count the repayments that were on its payslips (each once only)
-export async function recordRepaymentsForRun(orgId, runId) {
+// …and Finance gets them back as income (one entry per payroll), so a loan that's been
+// fully repaid nets to nothing in profit
+export async function recordRepaymentsForRun(orgId, runId, { period, paidAt, userId } = {}) {
   const items = await payrollRunModel.listItems(runId);
   let counted = 0;
+  let total = 0;
+  let people = 0;
   for (const item of items) {
     const lines = typeof item.breakdown === 'string' ? JSON.parse(item.breakdown || '[]') : item.breakdown || [];
-    for (const line of lines.filter((l) => l.kind === 'repayment')) {
+    const repayments = lines.filter((l) => l.kind === 'repayment');
+    if (repayments.length) people += 1;
+    for (const line of repayments) {
+      total += Number(line.amountKobo);
       if (await requestModel.recordRepayment(line.requestId, runId, line.amountKobo)) counted += 1;
     }
   }
+  await recordAutomatic(orgId, {
+    type: 'income',
+    categoryName: 'Staff loan repayments',
+    amountKobo: total,
+    entryDate: paidAt ? toDateString(new Date(String(paidAt).replace(' ', 'T'))) : toDateString(),
+    description: `Loan & advance repayments taken on payroll${period ? ` for ${period}` : ''} (${people} staff)`,
+    party: 'Payroll',
+    reference: period ? `PAYROLL-${period}` : null,
+    requestId: `payroll-${runId}-repayments`,
+    recordedBy: userId || null,
+  });
   return counted;
 }

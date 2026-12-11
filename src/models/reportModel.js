@@ -122,3 +122,28 @@ export async function approvedLeave(orgId, from, to, db = pool) {
   );
   return rows;
 }
+
+// ---------- Tasks a person can link in a report ----------
+// Their tasks (on it, or set by them): still open, or finished / updated in the last 14 days.
+// With ids: only those (to check a report's links are really theirs).
+export async function tasksForPerson(orgId, employeeId, userId, ids = null, db = pool) {
+  const params = [orgId, employeeId, userId];
+  let extra = `AND (t.status IN ('todo','in_progress') OR t.updated_at >= NOW() - INTERVAL 14 DAY)`;
+  if (ids) {
+    if (!ids.length) return [];
+    extra = 'AND t.id IN (?)';
+    params.push(ids);
+  }
+  const [rows] = await db.query(
+    `SELECT t.id, t.title, t.status, t.due_date, p.name AS project_name
+       FROM tasks t
+       LEFT JOIN projects p ON p.id = t.project_id
+      WHERE t.organization_id = ?
+        AND (EXISTS (SELECT 1 FROM task_assignees ta WHERE ta.task_id = t.id AND ta.employee_id = ?) OR t.created_by = ?)
+        ${extra}
+      ORDER BY FIELD(t.status, 'in_progress', 'todo', 'done', 'cancelled'), t.due_date IS NULL, t.due_date, t.id DESC
+      LIMIT 200`,
+    params
+  );
+  return rows;
+}

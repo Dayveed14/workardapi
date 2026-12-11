@@ -7,6 +7,25 @@ import { formatNaira } from '../utils/money.js';
 import { monthRange, lastMonths, toDateString } from '../utils/dates.js';
 import AppError from '../utils/AppError.js';
 
+// ---------- Entries Workard records by itself ----------
+// Payroll (salaries, pension), staff loans & advances paid out, and their repayments.
+// requestId (e.g. "payroll-12-salaries", "staffreq-5-payout") makes each one happen once,
+// and such entries can't be deleted by hand (that would make profit wrong).
+const AUTOMATIC = ['payroll-', 'staffreq-'];
+export const isAutomatic = (entry) => AUTOMATIC.some((p) => entry.request_id?.startsWith(p));
+
+export async function recordAutomatic(orgId, { type, categoryName, amountKobo, entryDate, description, party, reference, requestId, recordedBy }) {
+  if (amountKobo <= 0) return;
+  const categories = await financeModel.listCategories(orgId);
+  const found = categories.find((c) => c.type === type && c.name === categoryName);
+  const categoryId = found ? found.id : await financeModel.createCategory(orgId, { type, name: categoryName });
+  try {
+    await financeModel.createEntry(orgId, { type, categoryId, amountKobo, entryDate, description, party, method: 'transfer', reference, requestId, recordedBy });
+  } catch (err) {
+    if (err.code !== 'ER_DUP_ENTRY') throw err; // already recorded: fine
+  }
+}
+
 // ---------- Categories ----------
 export async function listCategories(orgId) {
   return financeModel.listCategories(orgId);
@@ -69,9 +88,11 @@ export async function createEntry(auth, data) {
 export async function deleteEntry(auth, id) {
   const entry = await financeModel.findEntry(auth.orgId, id);
   if (!entry) throw new AppError(404, 'Entry not found');
-  // Salaries & pension come from a paid payroll   deleting them here would make profit wrong
-  if (entry.request_id?.startsWith('payroll-')) {
-    throw new AppError(400, 'This cost was recorded by payroll and can’t be deleted here.');
+  // Recorded by payroll or a staff loan / advance: deleting them here would make profit wrong
+  if (isAutomatic(entry)) {
+    throw new AppError(400, entry.request_id.startsWith('payroll-')
+      ? 'This cost was recorded by payroll and can’t be deleted here.'
+      : 'This was recorded from a staff loan or salary advance and can’t be deleted here.');
   }
   await financeModel.removeEntry(entry.id);
   await deleteFile(entry.receipt_public_id, entry.receipt_type || 'image');

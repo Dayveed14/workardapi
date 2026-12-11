@@ -137,8 +137,18 @@ export function taskAssignedEmail({ firstName, assignedBy, title, dueDate, prior
   };
 }
 
-// One morning email per person: what's due today and what's late
-export function taskDigestEmail({ firstName, businessName, dueToday, overdue, link }) {
+// "Good morning" / "Good afternoon" / "Good evening" for the time it's actually sent (Lagos
+// time, see APP_TIMEZONE). The daily jobs run whenever the server is awake, so a "morning"
+// email can go out later in the day.
+export function greeting(now = new Date()) {
+  const hour = now.getHours();
+  if (hour < 12) return 'Good morning';
+  if (hour < 17) return 'Good afternoon';
+  return 'Good evening';
+}
+
+// One email per person each working day: what's due today and what's late
+export function taskDigestEmail({ firstName, businessName, dueToday, overdue, link, now = new Date() }) {
   const list = (tasks) =>
     `<ul style="padding-left:18px;margin:8px 0 16px">${tasks.map((t) => `<li>${esc(t.title)}</li>`).join('')}</ul>`;
   const parts = [];
@@ -148,11 +158,11 @@ export function taskDigestEmail({ firstName, businessName, dueToday, overdue, li
     subject: `Your tasks today: ${parts.join(', ')}`,
     text: `Hi ${firstName}, you have ${parts.join(' and ')} at ${businessName}. ${[...overdue, ...dueToday].map((t) => `- ${t.title}`).join(' ')} See them: ${link}`,
     html: layout(`
-      <p>Good morning ${esc(firstName)},</p>
+      <p>${greeting(now)} ${esc(firstName)},</p>
       ${overdue.length ? `<p style="margin-bottom:0;color:#dc2626"><strong>Overdue</strong></p>${list(overdue)}` : ''}
       ${dueToday.length ? `<p style="margin-bottom:0"><strong>Due today</strong></p>${list(dueToday)}` : ''}
       ${button(link, 'Open my tasks')}
-      <p style="color:#64748b">${esc(businessName)} · sent by Workard every working morning.</p>`),
+      <p style="color:#64748b">${esc(businessName)} · sent by Workard each working day.</p>`),
   };
 }
 

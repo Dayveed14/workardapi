@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { optionalText } from './common.js';
 
-const FIELD_TYPES = ['short', 'long', 'number', 'yesno', 'choice', 'file'];
+const FIELD_TYPES = ['short', 'long', 'number', 'yesno', 'choice', 'file', 'tasks'];
 
 const field = z.object({
   id: z.string().trim().min(1).max(20).regex(/^[\w-]+$/, 'Invalid question id'),

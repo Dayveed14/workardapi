@@ -199,13 +199,13 @@ const summary = (s) => ({
 });
 
 // ---------- Sending a report ----------
-function cleanAnswers(form, answers) {
+async function cleanAnswers(auth, form, answers) {
   const clean = {};
   const errors = {};
   for (const f of form.fields) {
     let v = answers?.[f.id];
     if (typeof v === 'string') v = v.trim();
-    const empty = v === undefined || v === null || v === '' || (f.type === 'file' && !v?.url);
+    const empty = v === undefined || v === null || v === '' || (f.type === 'file' && !v?.url) || (f.type === 'tasks' && (!Array.isArray(v) || !v.length));
     if (empty) {
       if (f.required) errors[f.id] = 'Please answer this';
       continue;
@@ -219,6 +219,13 @@ function cleanAnswers(form, answers) {
     } else if (f.type === 'choice') {
       if (!(f.options || []).includes(v)) errors[f.id] = 'Choose one of the options';
       else clean[f.id] = v;
+    } else if (f.type === 'tasks') {
+      // Workard tasks: only the person's own (on it, or set by them). Saved with the title
+      // and status at the time, so the report still reads right if the task changes later.
+      const ids = [...new Set(v.map((x) => Number(x?.id ?? x)).filter((n) => Number.isInteger(n) && n > 0))].slice(0, 30);
+      const mine = await reportModel.tasksForPerson(auth.orgId, auth.employee.id, auth.userId, ids);
+      if (mine.length !== ids.length) errors[f.id] = 'Choose from your own tasks';
+      else clean[f.id] = ids.map((id) => mine.find((t) => t.id === id)).map((t) => ({ id: t.id, title: t.title, status: t.status }));
     } else if (f.type === 'file') {
       if (typeof v.url !== 'string' || !/^(https:\/\/|data:)/.test(v.url)) errors[f.id] = 'Upload the file again';
       else clean[f.id] = { url: v.url, name: String(v.name || 'file').slice(0, 160), size: Number(v.size) || null };
@@ -236,7 +243,7 @@ function answersText(form, answers) {
     .map((f) => {
       const v = answers[f.id];
       if (v === undefined) return null;
-      const text = f.type === 'yesno' ? (v ? 'Yes' : 'No') : f.type === 'file' ? v.name : String(v);
+      const text = f.type === 'yesno' ? (v ? 'Yes' : 'No') : f.type === 'file' ? v.name : f.type === 'tasks' ? v.map((t) => t.title).join('; ') : String(v);
       return `${f.label}: ${text}`;
     })
     .filter(Boolean)
@@ -259,7 +266,7 @@ export async function submit(auth, formId, { date, answers }) {
   if (!ctx.owes(form, me, reportDate)) {
     throw new AppError(422, 'No report is due from you on that day (a day off, holiday or leave)', { date: 'Not one of your report days' });
   }
-  const clean = cleanAnswers(form, answers);
+  const clean = await cleanAnswers(auth, form, answers);
   const saved = await reportModel.save(auth.orgId, {
     formId: form.id,
     employeeId: me.id,
@@ -272,6 +279,12 @@ export async function submit(auth, formId, { date, answers }) {
     now: new Date(),
   });
   return reportModel.findSubmission(auth.orgId, saved.id);
+}
+
+// The tasks someone can link in a report (their own, open or recently finished)
+export async function myTasks(auth) {
+  if (!auth.employee) return [];
+  return reportModel.tasksForPerson(auth.orgId, auth.employee.id, auth.userId);
 }
 
 // A file for a "file" question: stored first, then sent with the answers
@@ -391,6 +404,7 @@ export async function exportCsv(auth, { month, formId }) {
         if (v === undefined) return '';
         if (f.type === 'yesno') return v ? 'Yes' : 'No';
         if (f.type === 'file') return v.url?.startsWith('data:') ? v.name : v.url;
+        if (f.type === 'tasks') return v.map((t) => t.title).join('; ');
         return v;
       }),
     ]);

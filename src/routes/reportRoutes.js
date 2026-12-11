@@ -19,6 +19,7 @@ router.delete('/forms/:id', manage, reportController.deleteForm);
 router.post('/forms/:id/submit', validate(submitSchema), reportController.submit);
 
 router.get('/mine', validate(mineSchema, 'query'), reportController.mine);
+router.get('/my-tasks', reportController.myTasks);
 router.post('/files', uploadMaterial, reportController.uploadFile);
 router.get('/archive', validate(archiveSchema, 'query'), reportController.archive);
 router.get('/missing', validate(missingSchema, 'query'), reportController.missing);

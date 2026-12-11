@@ -20,7 +20,7 @@ import * as payrollRunModel from '../models/payrollRunModel.js';
 import * as payrollSettingsModel from '../models/payrollSettingsModel.js';
 import * as employeePayModel from '../models/employeePayModel.js';
 import * as leaveModel from '../models/leaveModel.js';
-import * as financeModel from '../models/financeModel.js';
+import { recordAutomatic } from './financeService.js';
 import * as organizationModel from '../models/organizationModel.js';
 import * as auditModel from '../models/auditModel.js';
 import { sendEmail, payslipEmail } from './emailService.js';
@@ -295,7 +295,7 @@ export async function afterPaid(orgId, runId, userId = null) {
   const run = await getRunOrFail(orgId, runId);
   if (run.status !== 'paid') return;
   await recordExpenses(orgId, run, userId);
-  await recordRepaymentsForRun(orgId, run.id); // loans & advances: this month's repayments count
+  await recordRepaymentsForRun(orgId, run.id, { period: run.period, paidAt: run.paid_at, userId }); // loans & advances: repayments count, and go into Finance
   await notifyStaff(orgId, run);
   await auditModel.log({
     orgId,
@@ -311,11 +311,6 @@ export async function afterPaid(orgId, runId, userId = null) {
 // request_id makes this safe to call twice   the entries are only created once.
 async function recordExpenses(orgId, run, userId) {
   if (run.expenses_recorded) return;
-  const categories = await financeModel.listCategories(orgId);
-  const categoryId = async (name) => {
-    const found = categories.find((c) => c.type === 'expense' && c.name === name);
-    return found ? found.id : financeModel.createCategory(orgId, { type: 'expense', name });
-  };
   const entryDate = toDateString(new Date(run.paid_at.replace(' ', 'T')));
   const entries = [
     { key: 'salaries', name: 'Salaries', amount: Number(run.gross_kobo), text: `Salaries for ${run.period} (${run.employee_count} staff)` },
@@ -323,23 +318,17 @@ async function recordExpenses(orgId, run, userId) {
   ];
 
   for (const e of entries) {
-    if (e.amount <= 0) continue;
-    try {
-      await financeModel.createEntry(orgId, {
-        type: 'expense',
-        categoryId: await categoryId(e.name),
-        amountKobo: e.amount,
-        entryDate,
-        description: e.text,
-        party: 'Payroll',
-        method: 'transfer',
-        reference: `PAYROLL-${run.period}`,
-        requestId: `payroll-${run.id}-${e.key}`,
-        recordedBy: userId,
-      });
-    } catch (err) {
-      if (err.code !== 'ER_DUP_ENTRY') throw err; // already recorded   fine
-    }
+    await recordAutomatic(orgId, {
+      type: 'expense',
+      categoryName: e.name,
+      amountKobo: e.amount,
+      entryDate,
+      description: e.text,
+      party: 'Payroll',
+      reference: `PAYROLL-${run.period}`,
+      requestId: `payroll-${run.id}-${e.key}`,
+      recordedBy: userId,
+    });
   }
   await payrollRunModel.setStatus(run.id, run.status, { expenses_recorded: 1 });
 }

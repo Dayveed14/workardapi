@@ -239,7 +239,8 @@ try {
   // ================================================================
   console.log('\nLeave');
   const bal = (await staff.c('GET', '/me/leave')).data.balances.find((b) => b.name === 'Annual leave');
-  const day = (n) => { const d = new Date(); d.setDate(d.getDate() + n); return d.toISOString().slice(0, 10); };
+  // n days ahead, moved on to a weekday (leave can't be booked on a weekend)
+  const day = (n) => { const d = new Date(); d.setDate(d.getDate() + n); while ([0, 6].includes(d.getDay())) d.setDate(d.getDate() + 1); return d.toISOString().slice(0, 10); };
   const sameDays = await times(N, () => staff.c('POST', '/me/leave', { leaveTypeId: bal.leaveTypeId, startDate: day(30), endDate: day(30) }));
   rows = await one("SELECT COUNT(*) AS n FROM leave_requests WHERE employee_id = ? AND start_date = ? AND status IN ('pending','approved')", [staff.id, day(30)]);
   check(`${N} identical leave requests at once: one booked`, Number(rows.n) === 1, { n: rows.n, s: statuses(sameDays) });

@@ -32,6 +32,10 @@ export const mine = asyncHandler(async (req, res) => {
 export const submit = asyncHandler(async (req, res) => {
   res.status(201).json(await reportService.submit(req.auth, req.params.id, req.body));
 });
+// GET /api/reports/my-tasks   the tasks I can link in a report
+export const myTasks = asyncHandler(async (req, res) => {
+  res.json(await reportService.myTasks(req.auth));
+});
 // POST /api/reports/files   (multipart "file") → { url, name, size } for a file question
 export const uploadFile = asyncHandler(async (req, res) => {
   res.status(201).json(await reportService.uploadAnswerFile(req.auth, req.file));
