@@ -112,4 +112,22 @@ export async function runUpgrades(conn) {
   await addColumn(conn, 'reviews', 'signed_off_by', 'BIGINT UNSIGNED NULL AFTER kpi_weight');
   await addColumn(conn, 'reviews', 'signed_off_at', 'DATETIME NULL AFTER signed_off_by');
   await addColumn(conn, 'reviews', 'signoff_note', 'VARCHAR(500) NULL AFTER signed_off_at');
+
+  // Chat: live channel names are unique (the database stops two at once)
+  await addColumn(conn, 'chat_conversations', 'name_key', 'VARCHAR(80) NULL AFTER dm_key');
+  const [nameKey] = await conn.query(
+    "SELECT 1 FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'chat_conversations' AND INDEX_NAME = 'uq_chat_name' LIMIT 1"
+  );
+  if (!nameKey.length) {
+    await conn.query("UPDATE chat_conversations SET name_key = LOWER(name) WHERE kind = 'channel' AND archived_at IS NULL");
+    // Two live channels with the same name (made before names were unique): the later one gets "-<id>"
+    await conn.query(
+      `UPDATE chat_conversations c
+         JOIN (SELECT organization_id, name_key, MIN(id) AS keep_id FROM chat_conversations
+                WHERE name_key IS NOT NULL GROUP BY organization_id, name_key HAVING COUNT(*) > 1) d
+           ON d.organization_id = c.organization_id AND d.name_key = c.name_key AND c.id <> d.keep_id
+          SET c.name = CONCAT(c.name, '-', c.id), c.name_key = CONCAT(c.name_key, '-', c.id)`
+    );
+    await conn.query('ALTER TABLE chat_conversations ADD UNIQUE KEY uq_chat_name (organization_id, name_key)');
+  }
 }

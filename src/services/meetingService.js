@@ -142,7 +142,8 @@ async function tellPeople(auth, meeting, people, verb) {
   }
 }
 
-export async function createMeeting(auth, data) {
+// quiet: no invitation emails / bell (a chat huddle: the chat itself tells people)
+export async function createMeeting(auth, data, { quiet = false } = {}) {
   if (data.audienceType !== 'people') {
     await checkAudience(auth, 'meetings.schedule', { type: data.audienceType, id: data.audienceId }, 'schedule meetings for');
   } else if (!data.inviteeIds.length) {
@@ -165,7 +166,7 @@ export async function createMeeting(auth, data) {
   await auditModel.log({ orgId: auth.orgId, userId: auth.userId, action: 'meeting.scheduled', details: data.title });
 
   const meeting = await meetingModel.findById(auth.orgId, id);
-  await tellPeople(auth, meeting, await peopleFor(auth.orgId, meeting), 'invited');
+  if (!quiet) await tellPeople(auth, meeting, await peopleFor(auth.orgId, meeting), 'invited');
   return getMeeting(auth, id);
 }
 

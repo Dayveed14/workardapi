@@ -353,6 +353,29 @@ export function demoRequestEmail({ name, email, phone, company, size, message, l
   };
 }
 
+// ---------- Team chat ----------
+// Messages and @mentions someone hasn't read for a while (they weren't on Workard)
+export function chatDigestEmail({ firstName, items, total, link }) {
+  const rows = items
+    .map(
+      (i) => `<tr><td style="padding:10px 0;border-top:1px solid #e5e7eb">
+        <strong>${esc(i.sender)}</strong> <span style="color:#64748b">${esc(i.where)}</span><br>
+        <span style="color:#334155">${esc(i.preview)}</span></td></tr>`
+    )
+    .join('');
+  return {
+    subject: total === 1 ? `${items[0].sender} sent you a message on Workard` : `You have ${total} unread messages on Workard`,
+    text: `Hi ${firstName}, you have ${total} unread message(s) on Workard:\n${items.map((i) => `${i.sender} (${i.where}): ${i.preview}`).join('\n')}\n${link}`,
+    html: layout(`
+      <p>Hi ${esc(firstName)},</p>
+      <p>You have ${total === 1 ? 'an unread message' : `${total} unread messages`} on Workard:</p>
+      <table style="width:100%;border-collapse:collapse;font-size:14px">${rows}</table>
+      ${total > items.length ? `<p style="color:#64748b">…and ${total - items.length} more.</p>` : ''}
+      ${button(link, 'Open chat')}
+      <p style="color:#94a3b8;font-size:12px">You get this when someone messages or @mentions you and you haven’t read it for 30 minutes. Mute a conversation to stop these.</p>`),
+  };
+}
+
 // ---------- Approvals: reminders & escalation ----------
 // To the approver: something has waited 24 hours for them
 export function approvalReminderEmail({ firstName, title, waitingSince, link }) {

@@ -14,6 +14,7 @@ import { remindMissed } from './reportService.js';
 import { runDaily as phoneDaily } from './phoneService.js';
 import { runDaily as callsDaily } from './callService.js';
 import { runReminders as approvalReminders } from './approvalService.js';
+import { emailUnreadMentions, deleteExpired as deleteOldChat } from './chatJobService.js';
 
 // ============================================================
 // DAILY JOBS
@@ -73,6 +74,10 @@ export async function runDailyJobs(now = new Date()) {
 
   // Approvals not acted on: 24h reminders, 3-day escalation (every run; each happens once)
   result.approvals = await approvalReminders(now);
+
+  // Chat: emails for messages unread for 30 minutes (every run); old messages deleted (once a day)
+  result.chatEmails = await emailUnreadMentions(now);
+  if (await claimToday('chat_retention', today)) result.chatDeleted = await deleteOldChat(now);
 
   result.recurringCreated = await generateRecurringTasks(today);
   // Flagged clock-ins nobody explained within 24 hours go to managers

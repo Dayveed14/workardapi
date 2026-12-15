@@ -1921,3 +1921,90 @@ CREATE TABLE IF NOT EXISTS approvals (
   KEY idx_approval_person (approver_employee_id, status),
   CONSTRAINT fk_approval_org FOREIGN KEY (organization_id) REFERENCES organizations(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ============================================================
+-- TEAM CHAT
+--   Direct messages (every plan) and channels (Business & Enterprise).
+--   PRIVATE: only the people in a conversation can read it. No screen shows anyone
+--   else's messages, not to owners, HR or Workard. For an investigation, Workard
+--   exports them from the database (scripts/chatExport.js) and hands them over.
+--   Kept for the plan's chatMonths (12 / 18 / 24), then deleted for good.
+-- ============================================================
+CREATE TABLE IF NOT EXISTS chat_conversations (
+  id               BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  organization_id  BIGINT UNSIGNED NOT NULL,
+  kind             ENUM('dm','group','channel') NOT NULL,   -- dm = two people; group = a small group DM
+  name             VARCHAR(80) NULL,                         -- channels (and named groups)
+  topic            VARCHAR(250) NULL,
+  is_private       TINYINT(1) NOT NULL DEFAULT 0,            -- channels: invite only
+  auto_key         VARCHAR(40) NULL,                         -- 'everyone', 'dept:5', 'team:3': kept in step with the structure
+  dm_key           VARCHAR(40) NULL,                         -- one-to-one DMs: 'smallerUserId:biggerUserId'
+  name_key         VARCHAR(80) NULL,                         -- live channels: their name (unique); NULL once archived
+  created_by       BIGINT UNSIGNED NULL,
+  archived_at      DATETIME NULL,
+  last_message_at  DATETIME NULL,
+  created_at       DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE KEY uq_chat_auto (organization_id, auto_key),
+  UNIQUE KEY uq_chat_dm (organization_id, dm_key),
+  UNIQUE KEY uq_chat_name (organization_id, name_key),
+  KEY idx_chat_org (organization_id, kind),
+  CONSTRAINT fk_chatconv_org FOREIGN KEY (organization_id) REFERENCES organizations(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Who is in each conversation. Unread = messages after last_read_id (no per-message receipts)
+CREATE TABLE IF NOT EXISTS chat_members (
+  conversation_id  BIGINT UNSIGNED NOT NULL,
+  user_id          BIGINT UNSIGNED NOT NULL,
+  is_admin         TINYINT(1) NOT NULL DEFAULT 0,            -- channel admins can rename it and add / remove people
+  last_read_id     BIGINT UNSIGNED NOT NULL DEFAULT 0,
+  muted            TINYINT(1) NOT NULL DEFAULT 0,
+  joined_at        DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (conversation_id, user_id),
+  KEY idx_chatmem_user (user_id),
+  CONSTRAINT fk_chatmem_conv FOREIGN KEY (conversation_id) REFERENCES chat_conversations(id) ON DELETE CASCADE,
+  CONSTRAINT fk_chatmem_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS chat_messages (
+  id               BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  organization_id  BIGINT UNSIGNED NOT NULL,
+  conversation_id  BIGINT UNSIGNED NOT NULL,
+  user_id          BIGINT UNSIGNED NULL,                     -- NULL = a Workard notice (e.g. "Huddle started")
+  parent_id        BIGINT UNSIGNED NULL,                     -- a reply in a thread
+  body             TEXT NULL,
+  files            JSON NULL,                                -- [{ url, name, size, type, publicId }]
+  reply_count      INT UNSIGNED NOT NULL DEFAULT 0,
+  last_reply_at    DATETIME NULL,
+  pinned_at        DATETIME NULL,
+  pinned_by        BIGINT UNSIGNED NULL,
+  edited_at        DATETIME NULL,
+  deleted_at       DATETIME NULL,                            -- the sender deleted it (text and files removed)
+  created_at       DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  KEY idx_chatmsg_conv (conversation_id, parent_id, id),
+  KEY idx_chatmsg_parent (parent_id, id),
+  KEY idx_chatmsg_age (organization_id, created_at),
+  CONSTRAINT fk_chatmsg_org FOREIGN KEY (organization_id) REFERENCES organizations(id) ON DELETE CASCADE,
+  CONSTRAINT fk_chatmsg_conv FOREIGN KEY (conversation_id) REFERENCES chat_conversations(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS chat_reactions (
+  message_id       BIGINT UNSIGNED NOT NULL,
+  user_id          BIGINT UNSIGNED NOT NULL,
+  emoji            VARCHAR(16) NOT NULL,
+  created_at       DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (message_id, user_id, emoji),
+  CONSTRAINT fk_chatreact_msg FOREIGN KEY (message_id) REFERENCES chat_messages(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- @mentions and DMs someone hasn't read: the bell, and an email if still unread after a while
+CREATE TABLE IF NOT EXISTS chat_mentions (
+  message_id       BIGINT UNSIGNED NOT NULL,
+  user_id          BIGINT UNSIGNED NOT NULL,
+  organization_id  BIGINT UNSIGNED NOT NULL,
+  conversation_id  BIGINT UNSIGNED NOT NULL,
+  created_at       DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  emailed_at       DATETIME NULL,
+  PRIMARY KEY (message_id, user_id),
+  KEY idx_chatmention_due (emailed_at, created_at),
+  CONSTRAINT fk_chatmention_msg FOREIGN KEY (message_id) REFERENCES chat_messages(id) ON DELETE CASCADE
+) ENGINE=InnoDB;

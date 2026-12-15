@@ -40,6 +40,9 @@ export const uploadDocument = makeUploader(DOCUMENT_TYPES, 10).single('file');
 export const uploadImage = makeUploader(IMAGE_TYPES, 5).single('file');
 export const uploadMaterial = makeUploader(MATERIAL_TYPES, 20).single('file');
 
+// Chat: up to 5 files a message, 20 MB each (documents, spreadsheets, slides, images incl. GIFs)
+export const uploadChatFiles = makeUploader([...MATERIAL_TYPES, 'image/gif'], 20).array('files', 5);
+
 // Mail attachments: up to 10 files, 3 MB each (the service also checks 3 MB in TOTAL).
 // Any type except programs   mailService blocks .exe, .js, .bat and the like by name.
 export const uploadMailFiles = multer({

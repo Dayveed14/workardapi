@@ -51,6 +51,7 @@ billing.startDate = null;
 await pool.query('DELETE FROM billing_plan_codes'); // plan codes belong to the fake Paystack, which starts empty each run
 
 const server = app.listen(0);
+(await import('../src/services/realtimeService.js')).attach(server); // live chat
 const BASE = `http://127.0.0.1:${server.address().port}/api`;
 const stamp = Date.now();
 
@@ -1699,6 +1700,7 @@ try {
   const ownerLeave = (await owner('GET', '/me/leave')).data.balances.find((b) => b.name === 'Annual leave');
   const ld = new Date();
   ld.setDate(ld.getDate() + 40);
+  while ([0, 6].includes(ld.getDay())) ld.setDate(ld.getDate() + 1); // a working day
   const ownerLeaveDay = `${ld.getFullYear()}-${String(ld.getMonth() + 1).padStart(2, '0')}-${String(ld.getDate()).padStart(2, '0')}`;
   r = await owner('POST', '/me/leave', { leaveTypeId: ownerLeave.leaveTypeId, startDate: ownerLeaveDay, endDate: ownerLeaveDay, reason: 'Owner day off' });
   check('an owner’s leave is approved straight away (nobody to ask)', [200, 201].includes(r.status) && r.data.status === 'approved', r.data);
@@ -2334,6 +2336,204 @@ try {
     await pool.query("DELETE FROM approvals WHERE organization_id = ? AND entity_id IN (999001, 999002, 999003, 999004)", [orgId]);
   }
 
+  console.log('\nTeam chat (private: only the people in a conversation)');
+  {
+    const { emailUnreadMentions, deleteExpired } = await import('../src/services/chatJobService.js');
+    const port = server.address().port;
+    // A live connection, like the browser's: ticket first, then the socket
+    const connect = async (who) => {
+      const { data } = await who('GET', '/chat/ticket');
+      const ws = new WebSocket(`ws://127.0.0.1:${port}/api/chat/socket?ticket=${data.ticket}`);
+      ws.events = [];
+      ws.onmessage = (e) => ws.events.push(JSON.parse(e.data));
+      await new Promise((res, rej) => { ws.onopen = res; ws.onerror = rej; });
+      return ws;
+    };
+    const waitFor = async (ws, event, test = () => true) => {
+      for (let i = 0; i < 40; i += 1) {
+        const hit = ws.events.find((e) => e.event === event && test(e.data));
+        if (hit) return hit.data;
+        await new Promise((res) => setTimeout(res, 50));
+      }
+      return null;
+    };
+
+    r = await staff('GET', '/chat/conversations');
+    check('Chidi is in #general and his department’s channel automatically', r.status === 200 && r.data.conversations.some((c) => c.name === 'general' && c.isAuto) && r.data.conversations.some((c) => c.isAuto && c.name === 'sales'), r.data.conversations?.map((c) => c.name));
+    r = await staff('GET', '/chat/people');
+    const uid = (name) => r.data.find((p) => p.name === name)?.userId;
+    const supUid = uid('Bola Ade');
+    const hrUid = uid('Hauwa HR');
+    const finUid = uid('Femi Finance');
+    check('people list: colleagues, not me', supUid && hrUid && !r.data.some((p) => p.name === 'Chidi Eze'), r.data.map((p) => p.name));
+    const [[chidiUser]] = await pool.query('SELECT id FROM users WHERE email = ?', [staffEmail]);
+    const staffUid = Number(chidiUser.id);
+
+    // Live connections
+    const bad = new WebSocket(`ws://127.0.0.1:${port}/api/chat/socket?ticket=forged`);
+    const refused = await new Promise((res) => { bad.onopen = () => res(false); bad.onerror = () => res(true); bad.onclose = () => res(true); });
+    check('a forged ticket can’t connect', refused);
+    const staffWs = await connect(staff);
+    const supWs = await connect(sup);
+    check('…a real one can, and sees who’s online', (await waitFor(supWs, 'hello'))?.online.includes(staffUid));
+
+    // DMs
+    r = await staff('POST', '/chat/dm', { userIds: [supUid] });
+    const dmId = r.data.id;
+    check('Chidi opens a DM with Bola', r.status === 200 && r.data.kind === 'dm' && r.data.people[0]?.name === 'Bola Ade', r.data);
+    r = await sup('POST', '/chat/dm', { userIds: [staffUid] });
+    check('…the same conversation from either side', r.data.id === dmId, r.data.id);
+    r = await staff('POST', `/chat/conversations/${dmId}/messages`, { body: `Hi <@${supUid}>, can you check the Q4 numbers?` });
+    const firstMsg = r.data;
+    check('sends a message', r.status === 201 && firstMsg.body.includes('Q4'), r.data);
+    const pushed = await waitFor(supWs, 'message.new', (d) => d.message.id === firstMsg.id);
+    check('Bola gets it live, marked to notify him', pushed?.notify.includes(supUid), pushed);
+    r = await sup('GET', '/chat/unread');
+    check('…and it counts as unread', r.data.conversations >= 1 && r.data.mentions >= 1, r.data);
+
+    // PRIVATE: nobody else, whatever their role
+    for (const [who, label] of [[owner, 'the owner'], [hr, 'HR'], [small, 'another company']]) {
+      r = await who('GET', `/chat/conversations/${dmId}/messages`);
+      const r2 = await who('POST', `/chat/conversations/${dmId}/messages`, { body: 'hello?' });
+      check(`${label} can’t read or write in someone else’s DM`, r.status === 404 && r2.status === 404, [r.status, r2.status]);
+    }
+    r = await owner('GET', '/chat/conversations');
+    check('…and it isn’t in the owner’s list', !r.data.conversations.some((c) => c.id === dmId));
+
+    supWs.send(JSON.stringify({ event: 'typing', data: { conversationId: dmId } }));
+    check('“typing…” reaches the other person', Boolean(await waitFor(staffWs, 'typing', (d) => d.conversationId === dmId && d.userId === supUid)));
+
+    r = await sup('GET', `/chat/conversations/${dmId}/messages`);
+    check('Bola reads the conversation', r.data.messages.some((m) => m.id === firstMsg.id), r.data);
+    r = await sup('POST', `/chat/conversations/${dmId}/read`, { messageId: firstMsg.id });
+    check('…marks it read: nothing unread', r.data.conversations === 0 && r.data.mentions === 0, r.data);
+
+    // Edit / delete: the sender only, within 15 minutes
+    r = await sup('PATCH', `/chat/messages/${firstMsg.id}`, { body: 'changed by Bola' });
+    check('nobody edits someone else’s message', r.status === 403);
+    r = await staff('PATCH', `/chat/messages/${firstMsg.id}`, { body: `Hi <@${supUid}>, can you check the Q4 sales numbers?` });
+    check('the sender edits it', r.status === 200 && r.data.editedAt && /sales/.test(r.data.body), r.data);
+    check('…and Bola sees the edit live', Boolean(await waitFor(supWs, 'message.updated', (d) => d.message.id === firstMsg.id && /sales/.test(d.message.body))));
+    r = await staff('POST', `/chat/conversations/${dmId}/messages`, { body: 'oops, wrong chat' });
+    const oops = r.data;
+    r = await sup('DELETE', `/chat/messages/${oops.id}`);
+    check('nobody deletes someone else’s message', r.status === 403);
+    r = await staff('DELETE', `/chat/messages/${oops.id}`);
+    check('the sender deletes it: the text is gone', r.data.deleted && r.data.body === null, r.data);
+    const [[stored]] = await pool.query('SELECT body FROM chat_messages WHERE id = ?', [oops.id]);
+    check('…from the database too', stored.body === null);
+    await pool.query('UPDATE chat_messages SET created_at = NOW() - INTERVAL 16 MINUTE WHERE id = ?', [firstMsg.id]);
+    r = await staff('PATCH', `/chat/messages/${firstMsg.id}`, { body: 'too late' });
+    const r2 = await staff('DELETE', `/chat/messages/${firstMsg.id}`);
+    check('after 15 minutes it can’t be edited or deleted', r.status === 409 && r2.status === 409, [r.data, r2.data]);
+
+    // Reactions, threads, pins
+    r = await sup('PUT', `/chat/messages/${firstMsg.id}/reactions`, { emoji: '👍', on: true });
+    await sup('PUT', `/chat/messages/${firstMsg.id}/reactions`, { emoji: '👍', on: true });
+    check('a reaction counts once per person', r.data.reactions[0]?.emoji === '👍' && r.data.reactions[0].count === 1 && r.data.reactions[0].mine, r.data.reactions);
+    r = await sup('POST', `/chat/conversations/${dmId}/messages`, { body: 'Checked: all good', parentId: firstMsg.id });
+    check('a reply in a thread', r.status === 201 && r.data.parentId === firstMsg.id, r.data);
+    r = await staff('GET', `/chat/conversations/${dmId}/messages?parentId=${firstMsg.id}`);
+    check('…the thread shows the first message and its replies', r.data.parent?.replyCount === 1 && r.data.messages.length === 1, r.data);
+    r = await staff('GET', `/chat/conversations/${dmId}/messages`);
+    check('…replies stay out of the main conversation', !r.data.messages.some((m) => m.parentId), r.data.messages.map((m) => m.parentId));
+    await staff('PUT', `/chat/messages/${firstMsg.id}/pin`, { on: true });
+    r = await staff('GET', `/chat/conversations/${dmId}/pinned`);
+    check('pinned messages', r.data.length === 1 && r.data[0].id === firstMsg.id, r.data);
+
+    // Files
+    const form = new FormData();
+    form.append('body', 'The sheet');
+    form.append('files', new Blob(['month,sales\nNov,1800000\n'], { type: 'text/csv' }), 'q4.csv');
+    r = await staff('POST', `/chat/conversations/${dmId}/messages`, form);
+    check('sends a file', r.status === 201 && r.data.files[0]?.name === 'q4.csv' && r.data.files[0].url && !('publicId' in r.data.files[0]), r.data);
+
+    // Group DMs
+    r = await staff('POST', '/chat/dm', { userIds: [supUid, hrUid] });
+    const groupId = r.data.id;
+    check('a group message with two people', r.data.kind === 'group' && r.data.people.length === 2, r.data);
+    r = await sup('POST', '/chat/dm', { userIds: [hrUid, staffUid] });
+    check('…the same group reused', r.data.id === groupId);
+    r = await fin('GET', `/chat/conversations/${groupId}/messages`);
+    check('…Femi isn’t in it, so can’t read it', r.status === 404);
+
+    // Channels (Business & Enterprise)
+    r = await staff('POST', '/chat/channels', { name: 'Q4 Launch!', topic: 'Everything for the launch' });
+    const launchId = r.data.id;
+    check('anyone makes a public channel (name tidied: q4-launch)', r.status === 201 && r.data.name === 'q4-launch' && r.data.isAdmin, r.data);
+    r = await sup('POST', '/chat/channels', { name: 'q4 launch' });
+    check('…names are unique', r.status === 422, r.data);
+    r = await hr('GET', '/chat/channels');
+    check('HR finds it to join', r.data.some((c) => c.id === launchId && !c.joined), r.data);
+    r = await hr('POST', `/chat/conversations/${launchId}/join`);
+    check('…and joins', r.status === 200 && r.data.members.some((m) => m.userId === hrUid), r.data);
+    r = await sup('POST', '/chat/channels', { name: 'pay review', isPrivate: true, userIds: [finUid] });
+    const privateId = r.data.id;
+    check('a private channel', r.status === 201 && r.data.isPrivate, r.data);
+    r = await staff('GET', '/chat/channels');
+    check('…doesn’t show to people outside it', !r.data.some((c) => c.id === privateId));
+    r = await staff('POST', `/chat/conversations/${privateId}/join`);
+    const r3 = await owner('GET', `/chat/conversations/${privateId}/messages`);
+    check('…can’t be joined or read from outside (not even by the owner)', r.status === 404 && r3.status === 404, [r.status, r3.status]);
+    r = await fin('POST', `/chat/conversations/${privateId}/people`, { userIds: [staffUid] });
+    check('only its admins add people to a private channel', r.status === 403, r.data);
+    const general = (await staff('GET', '/chat/conversations')).data.conversations.find((c) => c.name === 'general');
+    r = await staff('POST', `/chat/conversations/${general.id}/leave`);
+    check('you can’t leave an automatic channel (mute it instead)', r.status === 422, r.data);
+    r = await staff('PUT', `/chat/conversations/${general.id}/mute`, { muted: true });
+    check('…muting works', r.data.muted === true);
+    r = await staff('POST', `/chat/conversations/${launchId}/messages`, { body: '<!channel> kickoff at 3pm' });
+    check('@channel tells everyone in the channel', (await waitFor(supWs, 'message.new', (d) => d.conversationId === launchId)) === null && r.status === 201, r.data);
+    const [[channelMentions]] = await pool.query('SELECT COUNT(*) AS n FROM chat_mentions WHERE message_id = ?', [r.data.id]);
+    check('…(saved for HR, the only other person in it)', Number(channelMentions.n) === 1, channelMentions);
+
+    r = await staff('GET', '/chat/search?q=Q4 sales');
+    check('search finds your own conversations’ messages', r.data.some((m) => m.id === firstMsg.id), r.data);
+    r = await owner('GET', '/chat/search?q=Q4 sales');
+    check('…never other people’s', !r.data.some((m) => m.id === firstMsg.id), r.data);
+
+    r = await staff('POST', `/chat/conversations/${launchId}/huddle`);
+    check('a huddle: a call for the channel, with a Join notice', r.status === 201 && r.data.meetingId && r.data.message.body === `<huddle:${r.data.meetingId}>`, r.data);
+
+    // Starter: DMs only
+    r = await small('POST', '/chat/channels', { name: 'bakers' });
+    check('Starter: no channels (owner told to upgrade)', r.status === 403 && /Business/.test(r.data.message), r.data);
+    r = await small('GET', '/chat/conversations');
+    check('…but chat (DMs) works', r.status === 200 && r.data.canUseChannels === false && !r.data.conversations.some((c) => c.kind === 'channel'), r.data);
+    r = await small('GET', '/chat/search?q=hello');
+    check('…no search', r.status === 403);
+    r = await small('POST', '/chat/dm', { userIds: [staffUid] });
+    check('…and nobody from another company', r.status === 422, r.data);
+
+    // Unread for 30 minutes → one email
+    r = await staff('POST', `/chat/conversations/${dmId}/messages`, { body: 'Are you there?' });
+    await pool.query('UPDATE chat_mentions SET created_at = NOW() - INTERVAL 31 MINUTE WHERE message_id = ?', [r.data.id]);
+    let sent = await emailUnreadMentions();
+    check('unread for 30 minutes: Bola is emailed', sent >= 1 && /Chidi Eze sent you a message|unread messages/.test(lastEmail(supEmail)?.subject || ''), lastEmail(supEmail)?.subject);
+    sent = await emailUnreadMentions();
+    check('…only once', sent === 0, sent);
+
+    // Kept for the plan's months (Enterprise: 24)
+    const [old1] = await pool.query("INSERT INTO chat_messages (organization_id, conversation_id, user_id, body, created_at) VALUES (?, ?, ?, 'ancient', NOW() - INTERVAL 25 MONTH)", [orgId, dmId, staffUid]);
+    const [old2] = await pool.query("INSERT INTO chat_messages (organization_id, conversation_id, user_id, body, created_at) VALUES (?, ?, ?, 'last year', NOW() - INTERVAL 13 MONTH)", [orgId, dmId, staffUid]);
+    await deleteExpired();
+    const [[left]] = await pool.query('SELECT SUM(id = ?) AS a, SUM(id = ?) AS b FROM chat_messages WHERE id IN (?, ?)', [old1.insertId, old2.insertId, old1.insertId, old2.insertId]);
+    check('older than the plan keeps (24 months) → deleted; 13 months → kept', Number(left.a || 0) === 0 && Number(left.b) === 1, left);
+
+    // Investigation: only from the server, recorded in the activity log
+    const { execFileSync } = await import('node:child_process');
+    const out = execFileSync('node', ['scripts/chatExport.js', '--org', String(orgId), '--user', String(staffUid), '--reason', 'Test case 1', '--requested-by', 'HR test', '--by', 'Test runner'], { encoding: 'utf8' });
+    const file = out.match(/→ (.+\.csv)/)?.[1];
+    const fs = await import('node:fs');
+    check('investigation export (server only): a CSV of the person’s conversations', file && /Q4 sales numbers/.test(fs.readFileSync(file, 'utf8')), out);
+    if (file) fs.unlinkSync(file);
+    const [[logged]] = await pool.query("SELECT details FROM audit_logs WHERE organization_id = ? AND action = 'chat.exported_for_investigation' ORDER BY id DESC LIMIT 1", [orgId]);
+    check('…recorded in the company’s activity log with the reason', /Test case 1/.test(logged?.details || ''), logged);
+
+    staffWs.close();
+    supWs.close();
+  }
+
   console.log('\nDashboard & roles');
   r = await owner('GET', '/dashboard');
   check('owner dashboard counts all 6 employees', r.data.headcount === 6, r.data); // incl. HR & finance added for payroll
@@ -2730,6 +2930,8 @@ try {
   check('admin opens the company (read-only)', r.status === 200 && r.data.endsAt, r.data);
   r = await supportVisit('GET', '/auth/me');
   check('…sees the company as “Workard support”', r.status === 200 && r.data.organization.id === freeOrgId && r.data.support && /support/i.test(r.data.role.name), r.data);
+  r = await supportVisit('GET', '/chat/conversations');
+  check('…but never chat (it’s private)', r.status === 403, r.data);
   r = await supportVisit('GET', '/employees');
   check('…can read', r.status === 200);
   r = await supportVisit('POST', '/organization/branches', { name: 'Sneaky branch' });

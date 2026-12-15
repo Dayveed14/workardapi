@@ -31,6 +31,7 @@ billing.startDate = null;
 await pool.query('DELETE FROM billing_plan_codes');
 
 const server = app.listen(0);
+(await import('../src/services/realtimeService.js')).attach(server); // live chat
 const BASE = `http://127.0.0.1:${server.address().port}/api`;
 const stamp = Date.now();
 const today = new Date().toISOString().slice(0, 10);
@@ -261,6 +262,29 @@ try {
   );
   check(`${N} different leave requests at once: never more than the balance`, Number(used.days) <= bal.entitled + (bal.carriedOver || 0), { used: used.days, balance: bal, s: statuses(weeks) });
 
+  console.log('\nTeam chat under load');
+  const uidOf = async (email) => Number((await one('SELECT id FROM users WHERE email = ?', [email])).id);
+  const staffUid = await uidOf(`staff${stamp}@stress.ng`);
+  const hrUid = await uidOf(`hr${stamp}@stress.ng`);
+  const opens = await times(N, (i) => (i % 2 ? staff.c('POST', '/chat/dm', { userIds: [hrUid] }) : hr.c('POST', '/chat/dm', { userIds: [staffUid] })));
+  const dmIds = new Set(opens.map((x) => x.data.id));
+  check(`${N} “message” clicks from both sides at once: one conversation`, dmIds.size === 1 && opens.every((x) => x.status === 200), { ids: [...dmIds], s: statuses(opens) });
+  const chatDm = [...dmIds][0];
+  const sends = await times(N, (i) => staff.c('POST', `/chat/conversations/${chatDm}/messages`, { body: `message ${i}` }));
+  const saved = Number((await one('SELECT COUNT(*) AS n FROM chat_messages WHERE conversation_id = ?', [chatDm])).n);
+  const hrUnread = (await hr.c('GET', '/chat/unread')).data;
+  check(`${N} messages sent at once: all saved, Hauwa has 1 conversation unread`, sends.every((x) => x.status === 201) && saved === N && hrUnread.conversations === 1, { saved, hrUnread, s: statuses(sends) });
+  const target = sends[0].data.id;
+  const likes = await times(N, () => hr.c('PUT', `/chat/messages/${target}/reactions`, { emoji: '🔥', on: true }));
+  const likeRows = Number((await one('SELECT COUNT(*) AS n FROM chat_reactions WHERE message_id = ?', [target])).n);
+  check(`${N} identical reactions at once: counted once`, likeRows === 1 && likes.every((x) => x.status === 200), { likeRows, s: statuses(likes) });
+  const chatChannels = await times(20, () => owner('POST', '/chat/channels', { name: 'all hands' }));
+  check('20 “create #all-hands” at once: one channel', chatChannels.filter((x) => x.status === 201).length === 1, statuses(chatChannels));
+  const { syncAutoChannels } = await import('../src/services/chatService.js');
+  await Promise.all(Array.from({ length: 10 }, () => syncAutoChannels(orgA, { force: true })));
+  const [dupAuto] = await pool.query('SELECT auto_key, COUNT(*) AS n FROM chat_conversations WHERE organization_id = ? AND auto_key IS NOT NULL GROUP BY auto_key HAVING n > 1', [orgA]);
+  check('automatic channels synced 10 times at once: never doubled', dupAuto.length === 0, dupAuto);
+
   console.log('\nApprovals: inbox clicks, reminders & escalation');
   const leaveId = (await one("SELECT id FROM leave_requests WHERE employee_id = ? AND status = 'pending' ORDER BY id LIMIT 1", [staff.id])).id;
   const leaveApproval = (await hr.c('GET', '/approvals')).data.find((a) => a.kind === 'leave' && a.entityId === leaveId);
@@ -325,6 +349,10 @@ try {
     ['POST', `/approvals/${(await one('SELECT id FROM approvals WHERE organization_id = ? ORDER BY id DESC LIMIT 1', [orgA])).id}/decide`, { decision: 'approved' }],
     ['PATCH', `/announcements/${annA}`, { isPinned: true }], ['DELETE', `/announcements/${annA}`], ['GET', `/announcements/${annA}/readers`],
     ['PATCH', `/resources/${resA}`, { body: '<p>Hacked</p>' }], ['DELETE', `/resources/${resA}`],
+    ['GET', `/chat/conversations/${chatDm}`], ['GET', `/chat/conversations/${chatDm}/messages`], ['POST', `/chat/conversations/${chatDm}/messages`, { body: 'hi' }],
+    ['POST', `/chat/conversations/${chatDm}/read`, { messageId: target }], ['PUT', `/chat/messages/${target}/reactions`, { emoji: '👀', on: true }],
+    ['PATCH', `/chat/messages/${target}`, { body: 'Hacked' }], ['DELETE', `/chat/messages/${target}`], ['PUT', `/chat/messages/${target}/pin`, { on: true }],
+    ['POST', '/chat/dm', { userIds: [staffUid] }],
     ...(taskA ? [['GET', `/tasks/${taskA}`], ['PATCH', `/tasks/${taskA}`, { title: 'Hacked' }]] : []),
   ];
   const leaks = [];

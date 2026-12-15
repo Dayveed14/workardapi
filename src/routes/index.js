@@ -33,6 +33,7 @@ import reportRoutes from './reportRoutes.js';
 import phoneRoutes from './phoneRoutes.js';
 import approvalRoutes from './approvalRoutes.js';
 import goalRoutes from './goalRoutes.js';
+import chatRoutes from './chatRoutes.js';
 import siteRoutes from './siteRoutes.js';
 import supportRoutes from './supportRoutes.js';
 
@@ -80,6 +81,7 @@ router.use('/reports', reportRoutes); //         daily reports (forms, filing by
 router.use('/phone', phoneRoutes); //             Business Phone add-on (calls, wallet, lines, reviews)
 router.use('/approvals', approvalRoutes); //     everything waiting for someone's decision, reminders & escalation
 router.use('/goals', goalRoutes); //             goals & KPIs: yearly targets split into review periods
+router.use('/chat', chatRoutes); //              team chat: DMs, channels, threads (live updates: realtimeService)
 
 // Working together
 router.use('/notifications', notificationRoutes); // the bell

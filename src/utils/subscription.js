@@ -90,7 +90,7 @@ export function describeSubscription(row, today = toDateString()) {
 }
 
 function limitsOf(plan) {
-  return { maxEmployees: plan.maxEmployees, maxBranches: plan.maxBranches, customRoles: plan.customRoles };
+  return { maxEmployees: plan.maxEmployees, maxBranches: plan.maxBranches, customRoles: plan.customRoles, chatMonths: plan.chatMonths };
 }
 
 export function daysBetween(from, to) {

@@ -12,6 +12,7 @@ import { scopeCondition } from '../utils/scope.js';
 import { toDateString } from '../utils/dates.js';
 import { assertCanActOnEmployee } from './authorityService.js';
 import AppError from '../utils/AppError.js';
+import { disconnect as endLiveChat } from './realtimeService.js';
 import { checkCanAddEmployee } from './planLimitService.js';
 
 // Makes sure branch/department/team/manager ids belong to THIS organisation
@@ -160,7 +161,10 @@ export async function checkCanExit(auth, id) {
 // any offboarding still open is closed. Their records stay. actorUserId null = the system (last day reached).
 export async function completeExit(orgId, employee, exitDate, actorUserId) {
   await employeeModel.setExited(orgId, employee.id, exitDate);
-  if (employee.user_id) await membershipModel.setStatus(employee.user_id, orgId, 'disabled');
+  if (employee.user_id) {
+    await membershipModel.setStatus(employee.user_id, orgId, 'disabled');
+    endLiveChat(orgId, employee.user_id); // their open chat closes now (channels drop them at the next sync)
+  }
   const open = await offboardingModel.findLatestForEmployee(orgId, employee.id);
   if (open && ['notice', 'in_progress'].includes(open.status)) await offboardingModel.close(open.id, 'exited');
   await auditModel.log({

@@ -12,7 +12,8 @@
     "test": "node scripts/smokeTest.js",
     "db:sync": "node scripts/syncDefaults.js",
     "admin:create": "node scripts/createAdmin.js",
-    "test:stress": "node scripts/stressTest.js"
+    "test:stress": "node scripts/stressTest.js",
+    "chat:export": "node scripts/chatExport.js"
   },
   "engines": {
     "node": ">=18"
@@ -32,6 +33,7 @@
     "mysql2": "^3.11.0",
     "resend": "^4.0.1",
     "sanitize-html": "^2.13.0",
+    "ws": "^8.23.2",
     "zod": "^3.23.8"
   }
 }
