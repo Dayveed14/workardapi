@@ -88,6 +88,7 @@ export const payrollSettingsSchema = z.object({
   pensionEmployerRate: z.coerce.number().min(0).max(100),
   nhfEnabled: z.boolean(),
   nhfRate: z.coerce.number().min(0).max(100),
+  deductAbsences: z.boolean().default(false), // unexplained / refused absences come off pay
 });
 
 export const paystackKeySchema = z.object({

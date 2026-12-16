@@ -70,13 +70,13 @@ export async function refreshTotals(runId, db = pool) {
 const ITEM_COLUMNS = [
   'basic_kobo', 'housing_kobo', 'transport_kobo', 'allowances_kobo', 'bonus_kobo', 'proration_kobo', 'gross_kobo',
   'pension_employee_kobo', 'pension_employer_kobo', 'nhf_kobo', 'paye_kobo', 'other_deductions_kobo',
-  'one_off_deduction_kobo', 'net_kobo', 'days_payable', 'days_in_period', 'unpaid_leave_days', 'breakdown',
+  'one_off_deduction_kobo', 'net_kobo', 'days_payable', 'days_in_period', 'unpaid_leave_days', 'absent_days', 'breakdown',
 ];
 
 function itemValues(r) {
   return [
     r.basic, r.housing, r.transport, r.allowances, r.bonus, r.proration, r.gross, r.pensionEmployee, r.pensionEmployer,
-    r.nhf, r.paye, r.otherDeductions, r.oneOffDeduction, r.net, r.daysPayable, r.daysInPeriod, r.unpaidLeaveDays,
+    r.nhf, r.paye, r.otherDeductions, r.oneOffDeduction, r.net, r.daysPayable, r.daysInPeriod, r.unpaidLeaveDays, r.absentDays || 0,
     JSON.stringify(r.breakdown || []),
   ];
 }

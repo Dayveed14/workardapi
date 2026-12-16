@@ -1,3 +1,4 @@
+import * as attendanceQueryService from '../services/attendanceQueryService.js';
 import asyncHandler from '../utils/asyncHandler.js';
 import * as attendanceService from '../services/attendanceService.js';
 import { getClientIp } from '../utils/ip.js';
@@ -78,3 +79,10 @@ export const scheduleRequests = asyncHandler(async (req, res) => {
 export const reviewScheduleRequest = asyncHandler(async (req, res) => {
   res.json(await attendanceService.reviewScheduleRequest(req.auth, req.params.id, req.body));
 });
+
+// ---------- Attendance queries (no clock-in / no clock-out) ----------
+export const myQueries = asyncHandler(async (req, res) => res.json(await attendanceQueryService.mine(req.auth)));
+export const queries = asyncHandler(async (req, res) => res.json(await attendanceQueryService.list(req.auth, req.validatedQuery || {})));
+export const explainQuery = asyncHandler(async (req, res) => res.json(await attendanceQueryService.explain(req.auth, req.params.id, req.body)));
+export const decideQuery = asyncHandler(async (req, res) => res.json(await attendanceQueryService.decide(req.auth, req.params.id, req.body)));
+export const concerns = asyncHandler(async (req, res) => res.json(await attendanceQueryService.concerns(req.auth, req.validatedQuery?.month)));

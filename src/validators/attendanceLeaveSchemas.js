@@ -37,3 +37,22 @@ export const explanationSchema = z.object({
   response: z.enum(['accept', 'dispute'], { errorMap: () => ({ message: 'Choose whether the flag is right' }) }),
   reason: z.string().trim().min(5, 'Tell us what happened (at least a few words)').max(1000),
 });
+
+// Attendance queries (no clock-in / no clock-out)
+export const queryListSchema = z.object({
+  status: z.preprocess((v) => (v === '' ? undefined : v), z.enum(['open', 'waiting', 'explained', 'unexplained', 'approved', 'rejected']).optional()),
+  from: dateString().optional(),
+  to: dateString().optional(),
+});
+
+export const queryExplainSchema = z.object({
+  reason: z.enum(['forgot', 'away', 'sick']).optional(), // no clock-in
+  leftAt: z.string().trim().max(5).optional(), // no clock-out: "17:30"
+  explanation: z.string().trim().max(1000).optional(),
+});
+
+export const queryDecisionSchema = z.object({
+  decision: z.enum(['present', 'leave', 'absent', 'approved', 'rejected']),
+  leaveTypeId: z.preprocess((v) => (v === '' || v === null ? undefined : v), z.coerce.number().int().positive().optional()),
+  note: z.string().trim().max(255).optional(),
+});

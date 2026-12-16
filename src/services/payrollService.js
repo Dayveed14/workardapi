@@ -20,6 +20,7 @@ import * as payrollRunModel from '../models/payrollRunModel.js';
 import * as payrollSettingsModel from '../models/payrollSettingsModel.js';
 import * as employeePayModel from '../models/employeePayModel.js';
 import * as leaveModel from '../models/leaveModel.js';
+import * as queryModel from '../models/attendanceQueryModel.js';
 import { recordAutomatic } from './financeService.js';
 import * as organizationModel from '../models/organizationModel.js';
 import * as auditModel from '../models/auditModel.js';
@@ -41,6 +42,7 @@ export function settingsForCalc(s) {
     pensionEmployerRate: Number(s.pension_employer_rate),
     nhfEnabled: !!s.nhf_enabled,
     nhfRate: Number(s.nhf_rate),
+    deductAbsences: !!s.deduct_absences,
   };
 }
 
@@ -77,8 +79,9 @@ export async function disconnectPaystack(auth) {
 }
 
 // ---------- Working out one payslip ----------
-// Working days (Mon–Fri) this employee is paid for: from their start date, minus unpaid leave
-function payableDays(row, from, to, unpaidLeave) {
+// Working days (Mon–Fri) this employee is paid for: from their start date, minus unpaid leave,
+// minus unpaid absences (only when the company turned "deduct absences" on)
+function payableDays(row, from, to, unpaidLeave, absences = []) {
   const daysInPeriod = countWorkingDays(from, to);
   const start = row.start_date && row.start_date > from ? row.start_date : from;
   let unpaidLeaveDays = 0;
@@ -87,8 +90,9 @@ function payableDays(row, from, to, unpaidLeave) {
     const e = leave.end_date < to ? leave.end_date : to;
     if (s <= e) unpaidLeaveDays += countWorkingDays(s, e);
   }
-  const daysPayable = Math.max(0, countWorkingDays(start, to) - unpaidLeaveDays);
-  return { daysInPeriod, daysPayable, unpaidLeaveDays };
+  const absentDays = absences.filter((a) => Number(a.employee_id) === Number(row.employee_id) && a.work_date >= start).length;
+  const daysPayable = Math.max(0, countWorkingDays(start, to) - unpaidLeaveDays - absentDays);
+  return { daysInPeriod, daysPayable, unpaidLeaveDays, absentDays };
 }
 
 // repayments: this month's loan / advance repayments for this employee (payslip lines)
@@ -119,18 +123,19 @@ function computeItem(row, settings, days, adjustments = {}, repayments = []) {
 async function buildItems(orgId, run, db, copied = null) {
   const settings = settingsForCalc(await payrollSettingsModel.get(orgId, db));
   const { from, to } = monthRange(run.period);
-  const [rows, unpaidLeave, existing, repayments] = await Promise.all([
+  const [rows, unpaidLeave, existing, repayments, absences] = await Promise.all([
     employeePayModel.listPayable(orgId, to, db),
     leaveModel.listUnpaidInRange(orgId, from, to, db),
     payrollRunModel.listItems(run.id, db),
     repaymentLines(orgId, db), // salary advances & staff loans being repaid
+    settings.deductAbsences ? queryModel.unpaidAbsences(orgId, from, to, db) : [], // unexplained / refused absences
   ]);
 
   const kept = copied || adjustmentsOf(existing);
 
   await payrollRunModel.deleteItems(run.id, db);
   for (const row of rows) {
-    const days = payableDays(row, from, to, unpaidLeave);
+    const days = payableDays(row, from, to, unpaidLeave, absences);
     await payrollRunModel.createItem(orgId, run.id, row.employee_id, computeItem(row, settings, days, kept[row.employee_id], repayments[row.employee_id]), db);
   }
   await payrollRunModel.refreshTotals(run.id, db);
@@ -231,7 +236,7 @@ export async function adjustItem(auth, itemId, { bonusKobo, oneOffDeductionKobo 
     const row = (await employeePayModel.listPayable(auth.orgId, to, db)).find((r) => r.employee_id === item.employee_id);
     if (!row) throw new AppError(409, 'This employee is no longer payable. Recalculate the payroll');
 
-    const days = { daysInPeriod: item.days_in_period, daysPayable: item.days_payable, unpaidLeaveDays: item.unpaid_leave_days };
+    const days = { daysInPeriod: item.days_in_period, daysPayable: item.days_payable, unpaidLeaveDays: item.unpaid_leave_days, absentDays: item.absent_days };
     // keep this month's loan / advance repayments that are already on the payslip
     const repayments = (typeof item.breakdown === 'string' ? JSON.parse(item.breakdown || '[]') : item.breakdown || []).filter((l) => l.kind === 'repayment');
     const result = computeItem(row, settings, days, { bonus: bonusKobo, oneOffDeduction: oneOffDeductionKobo }, repayments);

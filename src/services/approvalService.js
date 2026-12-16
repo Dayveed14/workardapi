@@ -14,6 +14,7 @@ import AppError from '../utils/AppError.js';
 //   leave                        line manager                      HR is told (records, payroll)
 //   schedule  (work hours)       line manager                      HR is told
 //   clock_in  (flagged)          line manager                      HR is told
+//   absence  (no clock-in/out)  line manager                      HR is told
 //   loan_endorse                 line manager                      → loan_approve
 //   loan_approve                 Finance (loans.approve)           payroll pays it out
 //                                (requester is Finance, or nobody in Finance → the owner)
@@ -39,6 +40,7 @@ export const KINDS = {
   leave: { label: 'Leave', who: 'line' },
   schedule: { label: 'Work schedule change', who: 'line' },
   clock_in: { label: 'Flagged clock-in', who: 'line' },
+  absence: { label: 'Missed clock-in / clock-out', who: 'line' },
   loan_endorse: { label: 'Loan / advance (endorse)', who: 'line' },
   loan_approve: { label: 'Loan / advance (approve)', who: 'finance' },
   resignation: { label: 'Resignation', who: 'hr' },

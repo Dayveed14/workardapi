@@ -20,7 +20,7 @@ export async function update(orgId, data, db = pool) {
   await ensure(orgId, db);
   await db.query(
     `UPDATE payroll_settings SET pay_day = ?, paye_enabled = ?, pension_enabled = ?, pension_employee_rate = ?,
-            pension_employer_rate = ?, nhf_enabled = ?, nhf_rate = ?
+            pension_employer_rate = ?, nhf_enabled = ?, nhf_rate = ?, deduct_absences = ?
       WHERE organization_id = ?`,
     [
       data.payDay,
@@ -30,6 +30,7 @@ export async function update(orgId, data, db = pool) {
       data.pensionEmployerRate,
       data.nhfEnabled ? 1 : 0,
       data.nhfRate,
+      data.deductAbsences ? 1 : 0,
       orgId,
     ]
   );

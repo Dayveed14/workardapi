@@ -212,6 +212,35 @@ export function flagForEmployeeEmail({ firstName, reason, deadline, link }) {
   };
 }
 
+// No clock-in (or no clock-out): the employee is asked why
+export function attendanceQueryEmail({ firstName, kind, workDate, deadline, link }) {
+  const missed = kind === 'no_clock_out' ? 'clock out' : 'clock in';
+  return {
+    subject: `You didn’t ${missed} on ${workDate}. Please explain within 24 hours`,
+    text: `Hi ${firstName}, Workard has no ${kind === 'no_clock_out' ? 'clock-out' : 'clock-in'} for you on ${workDate}. Please tell us ${kind === 'no_clock_out' ? 'what time you left' : 'why'} before ${deadline}. Your line manager will review it. If there’s no answer it counts as an unexplained absence. ${link}`,
+    html: layout(`
+      <p>Hi ${esc(firstName)},</p>
+      <p>Workard has <strong>no ${kind === 'no_clock_out' ? 'clock-out' : 'clock-in'}</strong> for you on <strong>${esc(workDate)}</strong>.</p>
+      <p>Please ${kind === 'no_clock_out' ? 'tell us what time you left' : 'tell us why'} before <strong>${esc(deadline)}</strong>. Your line manager will review it.</p>
+      ${kind === 'no_clock_in' ? '<p style="color:#92400e">If there’s no answer by then, it counts as an unexplained absence.</p>' : ''}
+      ${button(link, 'Explain now')}`),
+  };
+}
+
+// No answer to a query: the line manager and HR are told
+export function absenceUnexplainedEmail({ firstName, employeeName, workDate, kind, link }) {
+  const what = kind === 'no_clock_out' ? 'didn’t clock out' : 'didn’t clock in';
+  return {
+    subject: `Unexplained: ${employeeName} ${what} on ${workDate}`,
+    text: `Hi ${firstName}, ${employeeName} ${what} on ${workDate} and didn’t explain within 24 hours. ${kind === 'no_clock_in' ? 'It now counts as an unexplained absence.' : ''} ${link}`,
+    html: layout(`
+      <p>Hi ${esc(firstName)},</p>
+      <p><strong>${esc(employeeName)}</strong> ${what} on <strong>${esc(workDate)}</strong> and didn’t explain within 24 hours.</p>
+      ${kind === 'no_clock_in' ? '<p>It now counts as an <strong>unexplained absence</strong>.</p>' : ''}
+      ${button(link, 'See attendance')}`),
+  };
+}
+
 export function flagForManagerEmail({ managerName, employeeName, workDate, reason, response, explanation, link }) {
   const said = {
     accept: `${employeeName} accepted the flag and explained:`,

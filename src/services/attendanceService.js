@@ -17,7 +17,7 @@ import * as approvalService from './approvalService.js';
 import { flagForEmployeeEmail, flagForManagerEmail, flagDecisionEmail } from './emailService.js';
 import { env } from '../config/env.js';
 import AppError from '../utils/AppError.js';
-import { withTransaction } from '../config/db.js';
+import { withTransaction, pool } from '../config/db.js';
 
 function requireEmployee(auth) {
   if (!auth.employee) throw new AppError(400, 'Your account is not linked to an employee profile');
@@ -74,7 +74,7 @@ async function getBranchFor(auth, employee) {
 }
 
 // Schedule days use ISO weekdays: Monday=1 ... Sunday=7.
-const DEFAULT_WORK_SCHEDULE = { days: [1, 2, 3, 4, 5], start: '08:00', end: '17:00', graceMinutes: 15 };
+export const DEFAULT_WORK_SCHEDULE = { days: [1, 2, 3, 4, 5], start: '08:00', end: '17:00', graceMinutes: 15 };
 // Checks a work schedule from the form and returns a clean copy.
 // Times are "HH:MM" (24-hour). Some browsers send "HH:MM:SS" — the seconds are dropped.
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
@@ -240,7 +240,7 @@ export async function reviewScheduleRequest(auth, id, { decision, note }) {
   return attendanceScheduleModel.findRequest(auth.orgId, id);
 }
 
-function scheduleForDate(schedule, date) {
+export function scheduleForDate(schedule, date) {
   const day = new Date(`${String(date).slice(0,10)}T12:00:00`).getDay() || 7;
   return schedule.days.includes(day);
 }
@@ -469,14 +469,20 @@ export async function getRegister(auth, scope, date) {
   ]);
   const scheduleMap = new Map(personalSchedules.map(x => [Number(x.employeeId), x.schedule]));
   const defaultSchedule = organizationSchedule || DEFAULT_WORK_SCHEDULE;
+  const [queries] = await pool.query(
+    "SELECT employee_id, kind, status, outcome FROM attendance_queries WHERE organization_id = ? AND work_date = ?",
+    [auth.orgId, workDate]
+  );
   const register = rows.map((r) => {
     const schedule = scheduleMap.get(Number(r.employee_id)) || defaultSchedule;
+    const query = queries.find((q) => Number(q.employee_id) === Number(r.employee_id) && q.kind === 'no_clock_in');
     let status = 'absent';
     if (r.attendance_id) status = r.review_status === 'pending' ? 'flagged' : r.is_late ? 'late' : 'present';
     else if (r.leave_type) status = 'on_leave';
     else if (workDate > today) status = 'upcoming';
     else if (!scheduleForDate(schedule, workDate)) status = 'off_day';
-    return { ...r, status, schedule, schedule_source: scheduleMap.has(Number(r.employee_id)) ? 'personal' : 'organization' };
+    // An absence that was queried: waiting / explained / unexplained / decided
+    return { ...r, status, query_status: !r.attendance_id && query ? query.status : null, schedule, schedule_source: scheduleMap.has(Number(r.employee_id)) ? 'personal' : 'organization' };
   });
 
   const count = (s) => register.filter((r) => r.status === s).length;

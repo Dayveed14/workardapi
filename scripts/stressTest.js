@@ -285,6 +285,18 @@ try {
   const [dupAuto] = await pool.query('SELECT auto_key, COUNT(*) AS n FROM chat_conversations WHERE organization_id = ? AND auto_key IS NOT NULL GROUP BY auto_key HAVING n > 1', [orgA]);
   check('automatic channels synced 10 times at once: never doubled', dupAuto.length === 0, dupAuto);
 
+  console.log('\nAttendance queries under load');
+  const aq = await import('../src/services/attendanceQueryService.js');
+  const lateNight = new Date(); lateNight.setHours(23, 30, 0, 0);
+  const qRuns = await Promise.all(Array.from({ length: 10 }, () => aq.runQueries(lateNight, { since: lateNight.toISOString().slice(0, 10), orgIds: [orgA] })));
+  const qMade = qRuns.reduce((t, x) => t + x.created, 0);
+  const qRows = Number((await one('SELECT COUNT(*) AS n FROM attendance_queries WHERE organization_id = ?', [orgA])).n);
+  check('10 query runs at once: each missed day asked about once', qMade === qRows, { qMade, qRows });
+  await pool.query("UPDATE attendance_queries SET explain_by = NOW() - INTERVAL 1 MINUTE WHERE organization_id = ?", [orgA]);
+  const closes = await Promise.all(Array.from({ length: 10 }, () => aq.closeOverdue()));
+  const unexplained = Number((await one("SELECT COUNT(*) AS n FROM attendance_queries WHERE organization_id = ? AND status = 'unexplained'", [orgA])).n);
+  check('10 deadline runs at once: each closed once', closes.reduce((t, x) => t + x, 0) === unexplained && unexplained === qRows, { closes, unexplained, qRows });
+
   console.log('\nApprovals: inbox clicks, reminders & escalation');
   const leaveId = (await one("SELECT id FROM leave_requests WHERE employee_id = ? AND status = 'pending' ORDER BY id LIMIT 1", [staff.id])).id;
   const leaveApproval = (await hr.c('GET', '/approvals')).data.find((a) => a.kind === 'leave' && a.entityId === leaveId);

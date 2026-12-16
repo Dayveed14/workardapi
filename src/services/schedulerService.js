@@ -15,6 +15,7 @@ import { runDaily as phoneDaily } from './phoneService.js';
 import { runDaily as callsDaily } from './callService.js';
 import { runReminders as approvalReminders } from './approvalService.js';
 import { emailUnreadMentions, deleteExpired as deleteOldChat } from './chatJobService.js';
+import { runQueries as queryMissedDays, closeOverdue as closeOverdueQueries } from './attendanceQueryService.js';
 
 // ============================================================
 // DAILY JOBS
@@ -74,6 +75,10 @@ export async function runDailyJobs(now = new Date()) {
 
   // Approvals not acted on: 24h reminders, 3-day escalation (every run; each happens once)
   result.approvals = await approvalReminders(now);
+
+  // Attendance: no clock-in 2 hours after start / no clock-out → asked why; no answer in 24h → unexplained
+  result.attendanceQueries = await queryMissedDays(now);
+  result.unexplained = await closeOverdueQueries(now);
 
   // Chat: emails for messages unread for 30 minutes (every run); old messages deleted (once a day)
   result.chatEmails = await emailUnreadMentions(now);

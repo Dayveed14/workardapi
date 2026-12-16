@@ -483,6 +483,7 @@ CREATE TABLE IF NOT EXISTS payroll_settings (
   pension_employer_rate  DECIMAL(5,2) NOT NULL DEFAULT 10.00,
   nhf_enabled            TINYINT(1) NOT NULL DEFAULT 0,
   nhf_rate               DECIMAL(5,2) NOT NULL DEFAULT 2.50,
+  deduct_absences        TINYINT(1) NOT NULL DEFAULT 0,  -- take unexplained / refused absences off pay (like unpaid leave)
   -- Paystack secret key, ENCRYPTED (AES-256-GCM). Never sent to the browser.
   paystack_secret_enc    TEXT NULL,
   paystack_key_last4     CHAR(4) NULL,
@@ -575,6 +576,7 @@ CREATE TABLE IF NOT EXISTS payroll_items (
   days_payable           INT UNSIGNED NOT NULL DEFAULT 0,
   days_in_period         INT UNSIGNED NOT NULL DEFAULT 0,
   unpaid_leave_days      INT UNSIGNED NOT NULL DEFAULT 0,
+  absent_days            INT UNSIGNED NOT NULL DEFAULT 0,  -- unpaid absences (only when deduct_absences is on)
   breakdown              TEXT NULL,                     -- JSON lines shown on the payslip
   -- bank details copied at approval time, so later edits don't change a run
   bank_name              VARCHAR(120) NULL,
@@ -2007,4 +2009,38 @@ CREATE TABLE IF NOT EXISTS chat_mentions (
   PRIMARY KEY (message_id, user_id),
   KEY idx_chatmention_due (emailed_at, created_at),
   CONSTRAINT fk_chatmention_msg FOREIGN KEY (message_id) REFERENCES chat_messages(id) ON DELETE CASCADE
+) ENGINE=InnoDB;
+
+-- ============================================================
+-- ATTENDANCE QUERIES
+--   No clock-in 2 hours after their start time → the employee is asked why (24 hours to
+--   answer); their line manager decides: present, leave or absent. No answer → an
+--   unexplained absence, and the line manager and HR are told.
+--   Forgot to clock out → asked what time they left; the line manager confirms it.
+--   Owners and the CEO are never queried.
+-- ============================================================
+CREATE TABLE IF NOT EXISTS attendance_queries (
+  id               BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  organization_id  BIGINT UNSIGNED NOT NULL,
+  employee_id      BIGINT UNSIGNED NOT NULL,
+  work_date        DATE NOT NULL,
+  kind             ENUM('no_clock_in','no_clock_out') NOT NULL,
+  attendance_id    BIGINT UNSIGNED NULL,                 -- no_clock_out: the day they clocked in
+  status           ENUM('waiting','explained','unexplained','approved','rejected','cancelled') NOT NULL DEFAULT 'waiting',
+  explain_by       DATETIME NOT NULL,
+  reason           ENUM('forgot','away','sick') NULL,    -- no_clock_in: forgot to clock in / working away / sick or emergency
+  explanation      VARCHAR(1000) NULL,
+  left_at          TIME NULL,                            -- no_clock_out: when they say they left
+  explained_at     DATETIME NULL,
+  outcome          ENUM('present','leave','absent') NULL,
+  leave_request_id BIGINT UNSIGNED NULL,
+  decided_by       BIGINT UNSIGNED NULL,
+  decided_at       DATETIME NULL,
+  decision_note    VARCHAR(255) NULL,
+  created_at       DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE KEY uq_attq_day (employee_id, work_date, kind),
+  KEY idx_attq_org (organization_id, work_date),
+  KEY idx_attq_due (status, explain_by),
+  CONSTRAINT fk_attq_org FOREIGN KEY (organization_id) REFERENCES organizations(id) ON DELETE CASCADE,
+  CONSTRAINT fk_attq_emp FOREIGN KEY (employee_id) REFERENCES employees(id) ON DELETE CASCADE
 ) ENGINE=InnoDB;

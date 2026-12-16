@@ -2534,6 +2534,117 @@ try {
     supWs.close();
   }
 
+  console.log('\nAttendance queries (no clock-in / no clock-out)');
+  {
+    const q = await import('../src/services/attendanceQueryService.js');
+    const qs = await import('../src/models/attendanceScheduleModel.js');
+    // A normal working day for this part (the tests elsewhere use 00:00–23:59)
+    await owner('PUT', '/organization/attendance-schedule', { days: [1, 2, 3, 4, 5, 6, 7], start: '08:00', end: '17:00', graceMinutes: 15 });
+    const emp = async (email) => (await pool.query('SELECT id, user_id FROM employees WHERE organization_id = ? AND email = ?', [orgId, email]))[0][0];
+    const hrE = await emp(hrEmail), finE = await emp(finEmail), staffE = await emp(staffEmail), supE = await emp(supEmail);
+    // A day ~10 weeks ahead that everyone works (company schedule and Chidi's own)
+    const orgSched = (await qs.getOrganization(orgId)) || { days: [1, 2, 3, 4, 5], start: '08:00', end: '17:00' };
+    const chidiSched = (await qs.getEmployee(staffE.id)) || orgSched;
+    const supSched = (await qs.getEmployee(supE.id)) || orgSched;
+    const W = new Date(); W.setDate(W.getDate() + 70);
+    const works = (s, d) => s.days.includes(d.getDay() || 7);
+    while (!(works(orgSched, W) && works(chidiSched, W) && works(supSched, W))) W.setDate(W.getDate() + 1);
+    const day = fmt(W);
+    const at = (h, m = 0, plusDays = 0) => { const x = new Date(`${day}T12:00:00`); x.setDate(x.getDate() + plusDays); x.setHours(h, m, 0, 0); return x; };
+    const [[before]] = await pool.query('SELECT COUNT(*) AS n FROM attendance_queries WHERE organization_id = ?', [orgId]);
+    // Bola clocked in that day but never clocked out
+    await pool.query('INSERT INTO attendance (organization_id, employee_id, work_date, clock_in_at) VALUES (?, ?, ?, ?)', [orgId, supE.id, day, `${day} 08:30:00`]);
+    await pool.query("UPDATE employees SET job_title = 'Chief Executive Officer' WHERE id = ?", [(await emp(coOwnerEmail))?.id || 0]);
+
+    let run = await q.runQueries(at(7, 0), { since: day, orgIds: [orgId] });
+    check('before start time + 2 hours: nobody is asked', run.created === 0, run);
+    const startH = Number(orgSched.start.slice(0, 2));
+    run = await q.runQueries(at(Math.min(startH + 2, 23), 5), { since: day, orgIds: [orgId] });
+    const [rowsNow] = await pool.query('SELECT q.employee_id, q.kind FROM attendance_queries q WHERE q.organization_id = ? AND q.work_date = ?', [orgId, day]);
+    const askedOf = (id, kind = 'no_clock_in') => rowsNow.some((x) => Number(x.employee_id) === Number(id) && x.kind === kind);
+    check('2 hours after start: people with no clock-in are asked (HR, Finance, Chidi)', askedOf(hrE.id) && askedOf(finE.id) && askedOf(staffE.id), rowsNow);
+    const [[ownerEmp]] = await pool.query('SELECT id FROM employees WHERE organization_id = ? AND email = ?', [orgId, ownerEmail]);
+    check('…never the owner', !askedOf(ownerEmp.id));
+    const coOwnerE = await emp(coOwnerEmail);
+    check('…or the CEO', !coOwnerE || !askedOf(coOwnerE.id));
+    check('…and not Bola, who clocked in', !askedOf(supE.id));
+    check('the employee is emailed to explain', /You didn’t clock in on/.test(lastEmail(finEmail)?.subject || ''), lastEmail(finEmail)?.subject);
+    run = await q.runQueries(at(Math.min(startH + 2, 23), 10), { since: day, orgIds: [orgId] });
+    check('…only once', run.created === 0, run);
+    run = await q.runQueries(at(23, 0), { since: day, orgIds: [orgId] });
+    const [[noOut]] = await pool.query("SELECT id FROM attendance_queries WHERE employee_id = ? AND work_date = ? AND kind = 'no_clock_out'", [supE.id, day]);
+    check('no clock-out 2 hours after the end of the day: Bola is asked when he left', Boolean(noOut), run);
+
+    // Hauwa forgot to clock in → the owner (her line manager) accepts → present
+    r = await hr('GET', '/attendance/queries/mine');
+    const hrQ = r.data.find((x) => x.workDate === day && x.kind === 'no_clock_in');
+    check('she sees the query', hrQ?.status === 'waiting', r.data);
+    r = await hr('POST', `/attendance/queries/${hrQ.id}/explain`, {});
+    check('she has to say what happened', r.status === 422, r.data);
+    r = await hr('POST', `/attendance/queries/${hrQ.id}/explain`, { reason: 'forgot', explanation: 'Phone died at the gate' });
+    check('she explains: forgot to clock in', r.status === 200 && r.data.status === 'explained', r.data);
+    r = await fin('PATCH', `/attendance/queries/${hrQ.id}/decision`, { decision: 'present' });
+    check('only her line manager decides', r.status === 403, r.data);
+    r = await owner('GET', '/approvals');
+    check('…it’s in the owner’s Approvals', r.data.some((a) => a.kind === 'absence' && a.entityId === hrQ.id && a.canAct), r.data.map((a) => a.kind));
+    r = await owner('PATCH', `/attendance/queries/${hrQ.id}/decision`, { decision: 'present', note: 'Seen at the gate' });
+    check('accepted: present', r.data.status === 'approved' && r.data.outcome === 'present', r.data);
+    const [[made]] = await pool.query('SELECT review_status, is_late FROM attendance WHERE employee_id = ? AND work_date = ?', [hrE.id, day]);
+    check('…a clock-in is recorded at her start time (accepted, not late)', made?.review_status === 'approved' && !made.is_late, made);
+
+    // Chidi was sick → Bola approves from the inbox → a day of sick leave
+    r = await staff('GET', '/attendance/queries/mine');
+    const chQ = r.data.find((x) => x.workDate === day && x.kind === 'no_clock_in');
+    await staff('POST', `/attendance/queries/${chQ.id}/explain`, { reason: 'sick', explanation: 'Malaria' });
+    r = await sup('GET', '/approvals');
+    const chA = r.data.find((a) => a.kind === 'absence' && a.entityId === chQ.id);
+    r = await sup('POST', `/approvals/${chA.id}/decide`, { decision: 'approved' });
+    r = await staff('GET', '/attendance/queries/mine');
+    const chDone = r.data.find((x) => x.id === chQ.id);
+    check('sick → approved from the inbox: recorded as sick leave', chDone.outcome === 'leave', chDone);
+    const [[sick]] = await pool.query('SELECT lr.status, lt.name FROM leave_requests lr JOIN leave_types lt ON lt.id = lr.leave_type_id WHERE lr.employee_id = ? AND lr.start_date = ?', [staffE.id, day]);
+    check('…an approved day of Sick leave', sick?.status === 'approved' && /Sick/.test(sick.name), sick);
+
+    // Bola's clock-out
+    r = await sup('POST', `/attendance/queries/${noOut.id}/explain`, { leftAt: '07:00' });
+    check('the time he left must be after he clocked in', r.status === 422, r.data);
+    r = await sup('POST', `/attendance/queries/${noOut.id}/explain`, { leftAt: '17:45' });
+    r = await owner('PATCH', `/attendance/queries/${noOut.id}/decision`, { decision: 'approved' });
+    const [[out]] = await pool.query('SELECT clock_out_at, minutes_worked FROM attendance WHERE employee_id = ? AND work_date = ?', [supE.id, day]);
+    check('confirmed: his clock-out is 17:45 (555 minutes)', String(out.clock_out_at).slice(11, 16) === '17:45' && out.minutes_worked === 555, out);
+
+    // Femi doesn't answer → unexplained; his line manager and HR are told
+    const closed = await q.closeOverdue(at(Math.min(startH + 2, 23), 30, 1));
+    r = await fin('GET', '/attendance/queries/mine');
+    const finQ = r.data.find((x) => x.workDate === day);
+    check('no answer in 24 hours: an unexplained absence', closed >= 1 && finQ.status === 'unexplained' && finQ.outcome === 'absent', finQ);
+    check('…HR is emailed', /Unexplained: Femi Finance/.test(lastEmail(hrEmail)?.subject || ''), lastEmail(hrEmail)?.subject);
+    r = await fin('POST', `/attendance/queries/${finQ.id}/explain`, { reason: 'away' });
+    check('…too late to answer now', r.status === 409, r.data);
+    r = await owner('GET', `/attendance?date=${day}`);
+    check('the register shows his absence as unexplained', r.data.register.find((x) => x.employee_id === finE.id)?.query_status === 'unexplained', r.data.register.find((x) => x.employee_id === finE.id));
+
+    // HR's list, and pay
+    r = await hr('GET', `/attendance/concerns?month=${day.slice(0, 7)}`);
+    check('HR’s attendance concerns list counts it', r.data.people?.find((p) => p.employeeId === finE.id)?.unexplained === 1, r.data);
+    r = await staff('GET', `/attendance/concerns?month=${day.slice(0, 7)}`);
+    check('…staff can’t see it', r.status === 403);
+    const { unpaidAbsences } = await import('../src/models/attendanceQueryModel.js');
+    const unpaid = await unpaidAbsences(orgId, day, day);
+    check('unpaid absences for payroll: Femi’s day only (not Hauwa, not Chidi’s sick leave)', unpaid.length === 1 && Number(unpaid[0].employee_id) === Number(finE.id), unpaid);
+    r = await owner('GET', '/payroll/settings');
+    check('“take absences off pay” is off by default', r.data.deductAbsences === false, r.data);
+    r = await owner('PUT', '/payroll/settings', { ...r.data, deductAbsences: true });
+    check('…the company can turn it on', r.data.deductAbsences === true, r.data);
+    await owner('PUT', '/payroll/settings', { ...r.data, deductAbsences: false });
+
+    await pool.query("DELETE FROM attendance_queries WHERE organization_id = ? AND work_date = ?", [orgId, day]);
+    await pool.query('DELETE FROM attendance WHERE organization_id = ? AND work_date = ?', [orgId, day]);
+    await pool.query('DELETE FROM leave_requests WHERE organization_id = ? AND start_date = ?', [orgId, day]);
+    void before;
+    await owner('PUT', '/organization/attendance-schedule', { days: [1, 2, 3, 4, 5, 6, 7], start: '00:00', end: '23:59', graceMinutes: 0 });
+  }
+
   console.log('\nDashboard & roles');
   r = await owner('GET', '/dashboard');
   check('owner dashboard counts all 6 employees', r.data.headcount === 6, r.data); // incl. HR & finance added for payroll

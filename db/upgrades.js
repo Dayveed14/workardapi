@@ -130,4 +130,8 @@ export async function runUpgrades(conn) {
     );
     await conn.query('ALTER TABLE chat_conversations ADD UNIQUE KEY uq_chat_name (organization_id, name_key)');
   }
+
+  // Attendance queries: unexplained absences can come off pay (a setting, off by default)
+  await addColumn(conn, 'payroll_settings', 'deduct_absences', 'TINYINT(1) NOT NULL DEFAULT 0 AFTER nhf_rate');
+  await addColumn(conn, 'payroll_items', 'absent_days', 'INT UNSIGNED NOT NULL DEFAULT 0 AFTER unpaid_leave_days');
 }
