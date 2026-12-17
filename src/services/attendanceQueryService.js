@@ -26,6 +26,7 @@ import AppError from '../utils/AppError.js';
 //         forgot   "I was at work but forgot to clock in"
 //         away     "I was working away from the office"
 //         sick     "I was sick / had an emergency"   (the manager can record it as leave)
+//         others   "Something else"                  (they must say what happened)
 //     → their line manager decides (Approvals, kind "absence"): present, leave or absent
 //     → no answer in 24 hours: an UNEXPLAINED ABSENCE; the line manager and HR are told
 //   Clocked in but never clocked out (2 hours after their end time)
@@ -43,6 +44,7 @@ export const REASONS = {
   forgot: 'I was at work but forgot to clock in',
   away: 'I was working away from the office',
   sick: 'I was sick / had an emergency',
+  others: 'Something else',
 };
 // HR's monthly "attendance concerns" list
 export const CONCERN_ABSENCES = 3; // unexplained + refused absences in a month
@@ -156,6 +158,7 @@ export async function explain(auth, id, { reason, explanation, leftAt }) {
   const fields = { status: 'explained', explanation: explanation || null, explained_at: new Date() };
   if (q.kind === 'no_clock_in') {
     if (!REASONS[reason]) throw new AppError(422, 'Choose what happened', { reason: 'Choose one' });
+    if (reason === 'others' && (explanation || '').trim().length < 5) throw new AppError(422, 'Say what happened', { explanation: 'Tell your line manager what happened' });
     fields.reason = reason;
   } else {
     if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(leftAt || '')) throw new AppError(422, 'Enter the time you left', { leftAt: 'Enter a time, e.g. 17:30' });

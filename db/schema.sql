@@ -2028,7 +2028,7 @@ CREATE TABLE IF NOT EXISTS attendance_queries (
   attendance_id    BIGINT UNSIGNED NULL,                 -- no_clock_out: the day they clocked in
   status           ENUM('waiting','explained','unexplained','approved','rejected','cancelled') NOT NULL DEFAULT 'waiting',
   explain_by       DATETIME NOT NULL,
-  reason           ENUM('forgot','away','sick') NULL,    -- no_clock_in: forgot to clock in / working away / sick or emergency
+  reason           ENUM('forgot','away','sick','others') NULL, -- no_clock_in: forgot to clock in / working away / sick or emergency / something else (explained)
   explanation      VARCHAR(1000) NULL,
   left_at          TIME NULL,                            -- no_clock_out: when they say they left
   explained_at     DATETIME NULL,

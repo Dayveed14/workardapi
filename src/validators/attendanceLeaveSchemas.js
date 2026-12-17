@@ -46,7 +46,7 @@ export const queryListSchema = z.object({
 });
 
 export const queryExplainSchema = z.object({
-  reason: z.enum(['forgot', 'away', 'sick']).optional(), // no clock-in
+  reason: z.enum(['forgot', 'away', 'sick', 'others']).optional(), // no clock-in (others: explanation required)
   leftAt: z.string().trim().max(5).optional(), // no clock-out: "17:30"
   explanation: z.string().trim().max(1000).optional(),
 });

@@ -2581,6 +2581,8 @@ try {
     check('she sees the query', hrQ?.status === 'waiting', r.data);
     r = await hr('POST', `/attendance/queries/${hrQ.id}/explain`, {});
     check('she has to say what happened', r.status === 422, r.data);
+    r = await hr('POST', `/attendance/queries/${hrQ.id}/explain`, { reason: 'others' });
+    check('“Something else” needs an explanation', r.status === 422 && r.data.errors?.explanation, r.data);
     r = await hr('POST', `/attendance/queries/${hrQ.id}/explain`, { reason: 'forgot', explanation: 'Phone died at the gate' });
     check('she explains: forgot to clock in', r.status === 200 && r.data.status === 'explained', r.data);
     r = await fin('PATCH', `/attendance/queries/${hrQ.id}/decision`, { decision: 'present' });
